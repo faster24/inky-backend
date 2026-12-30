@@ -1,0 +1,5 @@
+# Passed to Gemini CLI by apps/chat/clis.py. A deny rule for every tool hides them all from the model.
+[[rule]]
+toolName = "*"
+decision = "deny"
+priority = 999

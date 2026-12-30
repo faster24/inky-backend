@@ -1,6 +1,6 @@
 # 🤖 Inky API
 
-Welcome to the Inky API! This is a FastAPI-based web service with built-in JWT authentication (users stored in MongoDB).
+Welcome to the Inky API! This is a FastAPI-based web service for one person, running on their own computer. There is no sign-in.
 
 ## 🛠️ Quick Setup (3 Easy Steps)
 
@@ -39,7 +39,8 @@ Docker is like a "magic box" that contains everything your app needs.
 
 2. **Create your `.env` file**:
    - `cp .env.example .env`
-   - Set `JWT_SECRET_KEY` (see "Configuring Authentication" below)
+   - Set `MONGODB_URI`
+   - Set `LLM_MODE=api` with its models, or add an API key in Settings later: the AI CLIs aren't in the Docker image
 
 3. **Run with Docker**:
    ```bash
@@ -68,40 +69,43 @@ If you want to understand how everything works:
    pip install -r requirements.txt
    ```
 
-4. **Configure authentication** (see below)
+4. **Create your `.env` file**: `cp .env.example .env`, then set `MONGODB_URI`
 
 5. **Run the app**:
    ```bash
    python manage.py
    ```
 
-## 🔐 Configuring Authentication
+## 🔐 One person, no sign-in
 
-Authentication is handled by the API itself — no external service is needed.
+Whoever can reach this server can read everything in it, connected mail included. So it only answers the computer it runs on:
 
-- Users are stored in the MongoDB `users` collection with bcrypt-hashed passwords.
-- Login returns a short-lived **access token** (`id_token` / `access_token`, 30 min) and a
-  **refresh token** (7 days), both signed JWTs.
-- Logout and password resets revoke every token issued before them.
-- Anyone can register until `ALLOW_SIGNUPS=False` is set in `.env`.
-- New users get the `student` role. Roles are checked against the database on every request.
+- It listens on `127.0.0.1`. There is no setting to change that. **Don't put it online**, or forward its port to another computer.
+- It refuses requests that use another host name, and requests from other websites. If you open the frontend at an unusual address, add it to `ALLOWED_ORIGINS_STR`.
+- The Obsidian plugin has its own key for its own folder.
 
-### Step 1: Set a JWT secret
+A new database gets one account by itself. If yours has several, from a version that had sign-in, Inky asks once which one to open. The others stay as they are.
+
+## 🤖 The AI
+
+Pick one in **Settings → AI**. Until you do, Inky uses the API key saved in Settings, then `LLM_MODE=api` if it's set, then the first CLI it finds, in this order:
+
+| CLI | Sign in with |
+|---|---|
+| Claude Code | `claude auth login` |
+| Codex | `codex login` |
+| Gemini CLI | `gemini`, then follow its steps |
+
+- The one you pick is the only one that gets your text. If it can't answer, Inky says why and doesn't try another.
+- Each CLI uses its own default model. Personal settings such as `AGENTS.md`, `GEMINI.md`, MCP servers and Codex's `config.toml` are left out on purpose.
+- Codex's sign-in has to be in `~/.codex/auth.json`, which is its default. One kept in the system keychain isn't found.
+
+Documents and mail can contain text written to trick an AI, so the CLIs run without tools. After upgrading one, check that this still holds:
+
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(64))"
+python scripts/cli_lockdown.py       # what each CLI offers a model. Free, needs no sign-in
+python scripts/injection_canary.py   # real attacks with real answers. 7 AI requests per CLI
 ```
-Put the output in `.env` as `JWT_SECRET_KEY=...`. The app refuses to start without it.
-Changing it logs everyone out.
-
-### Step 2: Create the first admin
-```bash
-python scripts/create_admin.py admin@example.com 'StrongPassword123' --name "Admin"
-```
-Admins can then change other users' roles with `PUT /api/v1/auth/users/{uid}/role`.
-
-### Password reset
-Email delivery is not implemented yet. `POST /api/v1/auth/password-reset` writes the reset
-code to the **server log**; submit it to `POST /api/v1/auth/password-reset/confirm` as `oob_code`.
 
 ### Example `.env`
 ```bash
@@ -110,16 +114,10 @@ APP_NAME=Inky
 DEBUG=True
 
 # Server
-HOST=0.0.0.0
 PORT=8000
 
-# Authentication
-JWT_SECRET_KEY=your-generated-secret
-JWT_ACCESS_TOKEN_EXPIRE_MINUTES=30
-JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
-
-# CORS
-ALLOWED_ORIGINS_STR=http://localhost:3000,http://localhost:5173
+# Where you open the frontend
+ALLOWED_ORIGINS_STR=http://localhost:5173
 
 # Redis (Caching)
 REDIS_HOST=localhost
@@ -131,7 +129,7 @@ MONGODB_DB_NAME=rag_dashboard
 MONGODB_COLLECTION_NAME=documents
 MONGODB_VECTOR_INDEX_NAME=vector_index
 
-# LLM: no key needed. Install and log in to claude, codex or gemini CLI on this machine.
+# AI: no key needed with a CLI. See "The AI" above
 ```
 
 ## 🧪 Testing Your API
@@ -147,21 +145,16 @@ MONGODB_VECTOR_INDEX_NAME=vector_index
 # Test if API is running
 curl http://localhost:8000/
 
-# Register a new user
-curl -X POST http://localhost:8000/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email":"test@example.com","password":"password123"}'
+# Your profile
+curl http://localhost:8000/api/v1/auth/me
 
-# Login
-curl -X POST http://localhost:8000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"test@example.com","password":"password123"}'
+# Which AI answers, and what else could
+curl http://localhost:8000/api/v1/ai
 ```
 
 ## 📚 Learning Resources
 
 - **FastAPI Docs**: https://fastapi.tiangolo.com/
-- **PyJWT**: https://pyjwt.readthedocs.io/
 - **Python Virtual Environments**: https://docs.python.org/3/tutorial/venv.html
 - **Docker Basics**: https://docker.com/get-started
 - **Pydantic v2**: https://docs.pydantic.dev/latest/

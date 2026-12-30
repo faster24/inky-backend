@@ -17,8 +17,11 @@ def _account(db, uid, **fields):
 
 def test_an_empty_database_gets_one_account_even_when_requests_arrive_together(test_db):
     auth_service.ensure_indexes()
-    with ThreadPoolExecutor(8) as pool:
-        uids = {u["uid"] for u in pool.map(lambda _: auth_service.current_user(), range(16))}
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            uids = {u["uid"] for u in pool.map(lambda _: auth_service.current_user(), range(16))}
+    finally:
+        test_db["users"].drop_indexes()  # tests share the collections, and others add users without an email
     assert len(uids) == 1 and test_db["users"].count_documents({}) == 1
     assert client.get(ME).json()["uid"] in uids
     assert client.patch(ME, json={"display_name": " Mya "}).json()["display_name"] == "Mya"
@@ -33,8 +36,8 @@ def test_the_only_account_is_opened_without_asking(test_db):
 def test_several_accounts_wait_for_a_pick_and_none_is_changed(test_db):
     for uid in ("empty", "full"):
         _account(test_db, uid)
-    test_db["notebook_pages"].insert_many([{"user_id": "full"}, {"user_id": "full"}])
-    test_db["documents"].insert_one({"user_id": "full"})
+    test_db["notebook_pages"].insert_many([{"id": "p1", "user_id": "full"}, {"id": "p2", "user_id": "full"}])
+    test_db["documents"].insert_one({"id": "d1", "user_id": "full"})
     before = list(test_db["users"].find())
 
     assert client.get(ME).status_code == 409 and client.get("/api/v1/workspaces").status_code == 409

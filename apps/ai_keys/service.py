@@ -1,4 +1,4 @@
-"""A user's own AI provider key. While one is saved, their AI calls use it instead of the server's AI."""
+"""Which AI the person picked in Settings, and their own AI provider key."""
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -26,6 +26,15 @@ class KeyUnreadable(Exception):
 def _keys():
     # Not on the user document, so no user response can ever include it
     return get_database()["ai_keys"]
+
+
+def picked(user_id: str) -> Optional[str]:
+    # Not `llm_provider`: some accounts still have one from an older version, and it must not count as a pick
+    return (get_database()["users"].find_one({"uid": user_id}, {"ai_choice": 1}) or {}).get("ai_choice")
+
+
+def pick(user_id: str, choice: Optional[str]) -> None:
+    get_database()["users"].update_one({"uid": user_id}, {"$set": {"ai_choice": choice}})
 
 
 def ensure_indexes():

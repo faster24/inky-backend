@@ -18,7 +18,7 @@ from apps.quizzes.service import quiz_service
 from apps.progress.routes import router as progress_router
 from apps.progress import service as progress_service
 from apps.usage import service as usage_service
-from apps.ai_keys.routes import router as ai_keys_router
+from apps.ai_keys.routes import ai_router, router as ai_keys_router
 from apps.ai_keys import service as ai_key_service
 from apps.plans.routes import router as plans_router
 from apps.plans import service as plan_service
@@ -115,6 +115,7 @@ app.include_router(chat_router)
 app.include_router(flashcards_router)
 app.include_router(quizzes_router)
 app.include_router(progress_router)
+app.include_router(ai_router)
 app.include_router(ai_keys_router)
 app.include_router(plans_router)
 app.include_router(notebook_router)

@@ -1,4 +1,3 @@
-import asyncio
 import re
 from unittest.mock import AsyncMock, patch
 
@@ -6,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
-from apps.chat.llm import CLAUDE_ARGV, UNTRUSTED_RULE, CliClient, LLMError, LLMReply, api_messages, flatten
+from apps.chat.llm import UNTRUSTED_RULE, AiClient, LLMError, LLMReply, api_messages, flatten
 from apps.chat.service import chat_service
 from core.middleware import verify_token
 from core.settings import settings
@@ -30,110 +29,14 @@ SAMPLE_HIT = Document(
 )
 
 
-# --- CLI client ------------------------------------------------------------------
-
-class FakeProc:
-    def __init__(self, stdout=b"", stderr=b"", returncode=0, hang=False):
-        self.stdout, self.stderr, self.returncode, self.hang = stdout, stderr, returncode, hang
-        self.killed = False
-        self.stdin_seen = None
-
-    async def communicate(self, data):
-        self.stdin_seen = data
-        if self.hang:
-            await asyncio.sleep(10)
-        return self.stdout, self.stderr
-
-    def kill(self):
-        self.killed = True
-
-    async def wait(self):
-        return self.returncode
-
-
-def _cli(proc, installed=True):
-    """Pretend Claude Code is (or isn't) on PATH and every subprocess is `proc`."""
-    calls = []
-
-    async def fake_exec(*argv, **kwargs):
-        calls.append({"argv": argv, **kwargs})
-        return proc
-
-    which = patch("apps.chat.llm.shutil.which", lambda name: f"/bin/{name}" if installed else None)
-    spawn = patch("apps.chat.llm.asyncio.create_subprocess_exec", fake_exec)
-    return which, spawn, calls
-
-
-HI = [{"role": "user", "content": "hi"}]
-
-
-@pytest.mark.asyncio
-async def test_cli_sends_flattened_prompt_on_stdin_in_empty_dir():
-    proc = FakeProc(stdout=b"pH 7\n")
-    which, spawn, calls = _cli(proc)
-    with which, spawn:
-        content, meta = await CliClient()._call(
-            [{"role": "system", "content": "Be a tutor."}, {"role": "user", "content": "neutral pH?"}], "chat", 60
-        )
-
-    assert content == "pH 7"
-    assert meta == {"provider": "claude-code", "model": "claude-code"}
-    assert calls[0]["argv"] == tuple(CLAUDE_ARGV)
-    assert "studybuddy-llm-" in calls[0]["cwd"]
-    prompt = proc.stdin_seen.decode()
-    assert prompt.startswith("Be a tutor.\n\n")
-    assert "neutral pH?" in prompt
-
-
-@pytest.mark.asyncio
-async def test_cli_not_installed_is_503_without_spawning():
-    which, spawn, calls = _cli(FakeProc(), installed=False)
-    with which, spawn, pytest.raises(LLMError) as exc:
-        await CliClient()._call(HI, "chat", 60)
-    assert exc.value.status_code == 503
-    assert calls == []
-
-
-@pytest.mark.parametrize("stderr,expected_status,expected_text", [
-    (b"Invalid API key. Please run /login", 503, "claude auth login"),
-    (b"You've hit your usage limit.", 429, "usage limit"),
-    (b"segfault", 503, "could not process"),
-    # Digits in a log timestamp must not read as HTTP 429
-    (b"2026-12-04T07:51:04.294291Z ERROR: not logged in. Please log in.", 503, "claude auth login"),
-])
-@pytest.mark.asyncio
-async def test_cli_errors_map_to_friendly_messages(stderr, expected_status, expected_text):
-    which, spawn, _ = _cli(FakeProc(stderr=stderr, returncode=1))
-    with which, spawn, pytest.raises(LLMError) as exc:
-        await CliClient()._call(HI, "chat", 60)
-    assert exc.value.status_code == expected_status  # never 401: the frontend would log the user out
-    assert expected_text in exc.value.message
-
-
-@pytest.mark.asyncio
-async def test_cli_empty_output_is_an_error():
-    which, spawn, _ = _cli(FakeProc(stdout=b"  \n"))
-    with which, spawn, pytest.raises(LLMError):
-        await CliClient()._call(HI, "chat", 60)
-
-
-@pytest.mark.asyncio
-async def test_cli_timeout_kills_process():
-    proc = FakeProc(hang=True)
-    which, spawn, _ = _cli(proc)
-    with which, spawn, pytest.raises(LLMError) as exc:
-        await CliClient()._call(HI, "chat", 0.05)
-    assert proc.killed
-    assert exc.value.status_code == 503
-    assert "logged in" in exc.value.message
-
+# --- AI client -------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_complete_json_parses_and_uses_generation_timeout():
-    client_ = CliClient()
+    client_ = AiClient()
     raw = LLMReply(content='```json\n{"ok": true}\n```', usage_id="u")
     with patch.object(client_, "complete", AsyncMock(return_value=raw)) as complete:
-        parsed, reply = await client_.complete_json(HI, user_id="u1", task="quizzes")
+        parsed, reply = await client_.complete_json([{"role": "user", "content": "hi"}], user_id="u1", task="quizzes")
     assert parsed == {"ok": True} and reply is raw
     assert complete.call_args.kwargs["timeout"] == settings.llm_generation_timeout_seconds
 

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     port: int = 8000
 
     # Addresses the frontend is opened at. Any other website is refused
-    allowed_origins_str: str = "http://localhost:3000,http://localhost:8000,http://localhost:5173"
+    allowed_origins_str: str = "http://localhost:5173"
 
     database_url: str = ""
 

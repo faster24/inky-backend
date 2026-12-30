@@ -1,11 +1,13 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import secrets
-import shutil
+import signal
 import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import litellm
@@ -13,17 +15,12 @@ import litellm
 from fastapi import status
 
 from apps.ai_keys import service as ai_keys
+from apps.chat.clis import CLIS, installed
 from apps.usage import service as usage
 from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
-# Fixed argv; the prompt goes on stdin and the cwd is an empty temp dir. Tools, MCP, plugins and
-# settings are switched off so injected text in a document can't make the CLI act.
-# Flag names drift between CLI versions: rerun scripts/injection_canary.py after upgrading it.
-CLAUDE_ARGV = ["claude", "-p", "--output-format", "text", "--tools", "",
-               "--strict-mcp-config", "--no-session-persistence", "--setting-sources", ""]
-LOGIN_COMMAND = "claude auth login"
 TASKS = ("chat", "flashcards", "quizzes", "notebook", "mail", "mail_check")
 # Their replies can quote the student's mail, so a failed one is logged by length only
 _PRIVATE_TASKS = ("mail", "mail_check")
@@ -48,10 +45,6 @@ class LLMReply:
     content: str
     # The ai_usage record for this call; the caller marks it counted once the result is usable
     usage_id: Optional[str] = None
-
-
-def claude_installed() -> bool:
-    return shutil.which(CLAUDE_ARGV[0]) is not None
 
 
 _TAGS = {"user": "student", "assistant": "tutor", "context": "context", "preferences": "preferences", "persona": "persona"}
@@ -105,16 +98,15 @@ def api_messages(messages: List[dict]) -> List[dict]:
     return out
 
 
-def _error_for_output(output: str) -> LLMError:
-    # Never return 401/403: the frontend treats 401 as an expired Inky login
-    lowered = output.lower()
-    # Login first: a logged-out CLI's output can also mention limits, but never the other way round
+def _known_cause(cli: str, output: str) -> Optional[LLMError]:
+    name, login, lowered = CLIS[cli].name, CLIS[cli].login, output.lower()
+    # Login first: a signed-out CLI's output can also mention limits, but never the other way round
     if _LOGIN_HINTS.search(lowered):
-        return LLMError(f"Claude Code is not logged in. Run `{LOGIN_COMMAND}` once in a terminal.")
+        return LLMError(f'{name} isn\'t signed in. Run "{login}" in a terminal, or pick another AI in Settings.')
     if _LIMIT_HINTS.search(lowered):
-        return LLMError("Your AI plan has reached its usage limit. Please try again later.",
+        return LLMError(f"{name} has reached its usage limit. Try again later, or pick another AI in Settings.",
                         status.HTTP_429_TOO_MANY_REQUESTS)
-    return LLMError("The AI tutor could not process this request. Please try again.")
+    return None
 
 
 class _BilledError(Exception):
@@ -123,24 +115,40 @@ class _BilledError(Exception):
         self.meta = meta
 
 
-class _GatedClient:
-    """Every AI call goes through here: call the user's own model or the server's, record usage and cost."""
-    mode = ""
+def choice_for(user_id: str) -> Optional[str]:
+    """What answers: a CLI's name, "key" (the key saved in Settings) or "server" (LLM_MODE=api in .env).
+    Until one is picked in Settings, it's the saved key, then LLM_MODE=api, then the first CLI installed."""
+    picked = ai_keys.picked(user_id)
+    if picked in CLIS or picked == "key" or (picked == "server" and settings.llm_mode == "api"):
+        return picked
+    if ai_keys.out(user_id)["provider"]:
+        return "key"
+    if settings.llm_mode == "api":
+        return "server"
+    return next(iter(installed()), None)
 
-    async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
-        raise NotImplementedError
 
-    async def complete(self, messages: List[dict], *, user_id: str, task: str,
-                       timeout: Optional[float] = None) -> LLMReply:
-        try:
-            own = ai_keys.for_user(user_id)
-        except ai_keys.KeyUnreadable:
-            raise LLMError("Your saved AI key can't be read any more. Add it again in Settings.", status.HTTP_400_BAD_REQUEST)
-        if not own and self.mode == "api":
+class AiClient:
+    """Every AI call goes through here: ask what the person picked, and record usage and cost. When it can't
+    answer, the error says so. Another AI is never tried, since that would send their text to a company they
+    didn't pick, or spend money without anyone noticing."""
+
+    async def _call(self, messages: List[dict], choice: Optional[str], user_id: str, task: str, timeout: float) -> Tuple[str, dict]:
+        if choice is None:
+            raise LLMError("No AI is set up yet. Install Claude Code, Codex or Gemini CLI, or add an API key in Settings.")
+        if choice == "key":
+            return await call_with_own_key(_saved_key(user_id), messages, timeout)
+        if choice == "server":
             usage.check_spend_cap()
-        timeout, mode = timeout or settings.llm_timeout_seconds, "own_key" if own else self.mode
+            return await call_server_api(messages, task, timeout)
+        return await call_cli(choice, messages, task, timeout)
+
+    async def complete(self, messages: List[dict], *, user_id: str, task: str, timeout: Optional[float] = None,
+                       choice: Optional[str] = None) -> LLMReply:
+        choice = choice or choice_for(user_id)
+        mode = {"key": "own_key", "server": "api"}.get(choice, "cli")
         try:
-            content, meta = await (call_with_own_key(own, messages, timeout) if own else self._call(messages, task, timeout))
+            content, meta = await self._call(messages, choice, user_id, task, timeout or settings.llm_timeout_seconds)
         except _BilledError as e:
             usage.record(user_id, task, mode=mode, **e.meta)
             raise LLMError("The AI tutor returned an empty response. Please try again.", status.HTTP_502_BAD_GATEWAY)
@@ -161,37 +169,56 @@ class _GatedClient:
         return parsed, reply
 
 
-class CliClient(_GatedClient):
-    """Claude Code logged in on this machine, for local testing. Costs nothing, so records $0."""
-    mode = "cli"
+def _stop(proc) -> None:
+    # The whole group: codex and gemini are small launchers, and killing only those leaves the real program running
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
-    async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
-        if not claude_installed():
-            raise LLMError("Claude Code is not installed on this machine.")
-        with tempfile.TemporaryDirectory(prefix="studybuddy-llm-") as cwd:
-            try:
+
+async def call_cli(cli: str, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
+    """Ask a CLI signed in on this computer. It costs nothing here, so it's recorded at $0."""
+    about = CLIS[cli]
+    if cli not in installed():
+        raise LLMError(f"{about.name} isn't installed on this computer. Install it, or pick another AI in Settings.")
+    prompt = flatten(messages)
+    # Two empty folders: one to work in, one to use as its home (see clis.py)
+    with tempfile.TemporaryDirectory(prefix="studybuddy-llm-", ignore_cleanup_errors=True) as tmp:
+        home, cwd = Path(tmp) / "home", Path(tmp) / "work"
+        home.mkdir()
+        cwd.mkdir()
+        printed = Path(tmp) / "stderr"  # a file, so it can still be read after a timeout
+
+        def stderr() -> str:
+            # Codex repeats the prompt here. It could hold mail, or words that look like a login error
+            return printed.read_text(errors="replace").replace(prompt, "").strip()
+
+        try:
+            with open(printed, "wb") as errors:
                 proc = await asyncio.create_subprocess_exec(
-                    *CLAUDE_ARGV, cwd=cwd,
-                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    *about.argv, cwd=cwd, env={**os.environ, **about.env(home)}, start_new_session=True,
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=errors,
                 )
-            except OSError as e:
-                logger.error(f"Could not start claude: {e}")
-                raise LLMError("Could not start Claude Code. Is it installed?")
-            try:
-                out, err = await asyncio.wait_for(proc.communicate(flatten(messages).encode()), timeout)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-                logger.warning("claude timed out")
-                # An unauthenticated CLI may wait for an interactive login, which also ends here
-                raise LLMError("The AI tutor took too long to respond. Check that Claude Code is logged in "
-                               f"(`{LOGIN_COMMAND}`), then try again.")
+        except OSError as e:
+            logger.error(f"Could not start {cli}: {e}")
+            raise LLMError(f"{about.name} couldn't be started. Try again, or pick another AI in Settings.")
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(prompt.encode()), timeout)
+        except asyncio.TimeoutError:
+            _stop(proc)
+            await proc.wait()
+            logger.warning(f"{cli} timed out")
+            # Codex keeps trying for about a minute after it's found that its sign-in has expired
+            raise _known_cause(cli, stderr()) or LLMError(
+                f"{about.name} took too long to answer. Try again, or pick another AI in Settings.")
 
-        stdout, stderr = out.decode(errors="replace").strip(), err.decode(errors="replace").strip()
+        stdout = out.decode(errors="replace").strip()
         if proc.returncode != 0 or not stdout:
-            logger.error(f"claude failed (exit {proc.returncode}): {_loggable(stderr[-500:] or stdout[-500:], task)}")
-            raise _error_for_output(f"{stderr}\n{stdout}")
-        return stdout, {"provider": "claude-code", "model": "claude-code"}
+            logger.error(f"{cli} failed (exit {proc.returncode}): {_loggable(stderr()[-500:] or stdout[-500:], task)}")
+            raise _known_cause(cli, f"{stderr()}\n{stdout}") or LLMError(
+                f"{about.name} couldn't answer. Try again, or pick another AI in Settings.")
+    return stdout, {"provider": cli, "model": cli}
 
 
 def model_for(task: str) -> str:
@@ -239,26 +266,32 @@ def _read_reply(response, model: str, price: Tuple[float, float]) -> Tuple[str, 
     return content, meta
 
 
-class ApiClient(_GatedClient):
-    """Provider APIs through LiteLLM, with the model chosen per task in config."""
-    mode = "api"
+async def call_server_api(messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
+    """LLM_MODE=api: provider APIs through LiteLLM, with the model for each task from .env."""
+    model = model_for(task)
+    try:
+        response = await litellm.acompletion(model=model, messages=api_messages(messages), timeout=timeout)
+    except litellm.Timeout:
+        raise LLMError("The AI tutor took too long to respond. Please try again.")
+    except Exception as e:
+        logger.error(f"{model} call failed: {type(e).__name__}: {_loggable(str(e)[:500], task)}")
+        raise LLMError(f"{model} couldn't answer. The server log says why. Check .env, or pick another AI in Settings.")
 
-    async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
-        model = model_for(task)
-        try:
-            response = await litellm.acompletion(model=model, messages=api_messages(messages), timeout=timeout)
-        except litellm.Timeout:
-            raise LLMError("The AI tutor took too long to respond. Please try again.")
-        except Exception as e:
-            # Auth, quota and outage errors are the operator's problem; never 401/403 to the student
-            logger.error(f"{model} call failed: {type(e).__name__}: {_loggable(str(e)[:500], task)}")
-            raise LLMError("The AI tutor is unavailable right now. Please try again later.")
+    return _read_reply(response, model, price_for(model) or (0.0, 0.0))
 
-        return _read_reply(response, model, price_for(model) or (0.0, 0.0))
+
+def _saved_key(user_id: str) -> ai_keys.OwnKey:
+    try:
+        own = ai_keys.for_user(user_id)
+    except ai_keys.KeyUnreadable:
+        raise LLMError("Your saved AI key can't be read any more. Add it again in Settings.", status.HTTP_400_BAD_REQUEST)
+    if not own:
+        raise LLMError("There's no AI key saved. Add one, or pick another AI, in Settings.", status.HTTP_400_BAD_REQUEST)
+    return own
 
 
 def _own_key_error(e: Exception, own: ai_keys.OwnKey) -> LLMError:
-    """What the user can do about it. Never 401/403: the frontend treats 401 as an expired Inky login."""
+    """What the person can do about it."""
     name, code, text = ai_keys.PROVIDERS[own.provider], getattr(e, "status_code", None), str(e).lower()
     if isinstance(e, litellm.Timeout):
         return LLMError(f"{name} took too long to respond. Please try again.")
@@ -276,8 +309,7 @@ def _own_key_error(e: Exception, own: ai_keys.OwnKey) -> LLMError:
 
 
 async def call_with_own_key(own: ai_keys.OwnKey, messages: List[dict], timeout: float) -> Tuple[str, dict]:
-    """Costs the server nothing, so it's recorded at $0. A failure never falls back to the server's AI,
-    which would spend its owner's money without anyone noticing."""
+    """Billed by the provider, not counted against the spend cap, so it's recorded at $0."""
     model = f"{own.provider}/{own.model}"
     try:
         response = await litellm.acompletion(model=model, api_key=own.key, messages=api_messages(messages), timeout=timeout)
@@ -317,4 +349,4 @@ def parse_json_object(text: str) -> Optional[dict]:
     return value if isinstance(value, dict) else None
 
 
-llm_client: _GatedClient = ApiClient() if settings.llm_mode == "api" else CliClient()
+llm_client = AiClient()
