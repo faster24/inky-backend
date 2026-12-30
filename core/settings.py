@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
-    # Fernet key that encrypts stored Google tokens. Changing it makes everyone reconnect
+    # Fernet key that encrypts stored Google tokens and users' own AI keys. Changing it makes everyone add them again
     integrations_key: str = ""
 
     max_file_size_mb: int = 20

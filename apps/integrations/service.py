@@ -48,11 +48,11 @@ def configured() -> bool:
     return all((settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri, settings.integrations_key))
 
 
-def _seal(text: str) -> str:
+def seal(text: str) -> str:
     return Fernet(settings.integrations_key.encode()).encrypt(text.encode()).decode()
 
 
-def _unseal(text: str) -> str:
+def unseal(text: str) -> str:
     return Fernet(settings.integrations_key.encode()).decrypt(text.encode()).decode()
 
 
@@ -91,7 +91,7 @@ def start_connect(user_id: str, organise: bool = False, provider: str = GMAIL) -
     if not configured():
         raise IntegrationError(f"{NAMES[provider]} isn't available on this server yet.", status.HTTP_503_SERVICE_UNAVAILABLE)
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
-    _states().insert_one({"_id": _digest(state), "user_id": user_id, "verifier": _seal(verifier), "organise": organise, "provider": provider,
+    _states().insert_one({"_id": _digest(state), "user_id": user_id, "verifier": seal(verifier), "organise": organise, "provider": provider,
                           "expires_at": datetime.now(timezone.utc) + timedelta(minutes=STATE_MINUTES)})
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     scopes = google.CLASSROOM if provider == CLASSROOM else [google.MODIFY if organise else google.READ]
@@ -122,7 +122,7 @@ async def finish_connect(user_id: str, state: str, code: str) -> dict:
     if not started:
         raise IntegrationError("This connection link has expired. Start again from Integrations.")
     try:
-        token = await google.exchange(code, _unseal(started["verifier"]))
+        token = await google.exchange(code, unseal(started["verifier"]))
     except (GrantRevoked, InvalidToken):
         raise IntegrationError("This connection link has expired. Start again from Integrations.")
     # Google's answer, not the request: the student can untick a permission
@@ -148,7 +148,7 @@ async def finish_connect(user_id: str, state: str, code: str) -> dict:
     permissions = _classroom_permissions(before, scopes) if provider == CLASSROOM else _gmail_permissions(before, scopes, started["organise"])
     changes = {"address": address, "scopes": scopes, "permissions": permissions, "status": "connected"}
     if refresh:
-        changes["token"] = _seal(refresh)
+        changes["token"] = seal(refresh)
     if provider == CLASSROOM:
         changes["checked_at"] = None  # so the next sync runs at once
     _integrations().update_one({"user_id": user_id, "provider": provider},
@@ -215,7 +215,7 @@ async def access_token(user_id: str, provider: str = GMAIL) -> str:
     if found["status"] != "connected":
         raise _reconnect(provider)
     try:
-        return await google.refresh(_unseal(found["token"]))
+        return await google.refresh(unseal(found["token"]))
     except (GrantRevoked, InvalidToken):  # InvalidToken: INTEGRATIONS_KEY has changed
         raise needs_reconnect(user_id, provider)
 
@@ -235,7 +235,7 @@ async def disconnect(user_id: str, provider: str = GMAIL) -> dict:
     revoked = False
     if not shared:
         try:
-            revoked = await google.revoke(_unseal(found["token"]))
+            revoked = await google.revoke(unseal(found["token"]))
         except InvalidToken:
             pass
     _forget(user_id, provider)

@@ -29,6 +29,7 @@ def test_db():
         "apps.quizzes.service.get_database",
         "apps.progress.service.get_database",
         "apps.usage.service.get_database",
+        "apps.ai_keys.service.get_database",
         "apps.admin.routes.get_database",
         "apps.plans.service.get_database",
         "apps.notebook.service.get_database",

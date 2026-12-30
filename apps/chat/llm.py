@@ -12,6 +12,7 @@ import litellm
 
 from fastapi import status
 
+from apps.ai_keys import service as ai_keys
 from apps.usage import service as usage
 from core.settings import settings
 
@@ -123,7 +124,7 @@ class _BilledError(Exception):
 
 
 class _GatedClient:
-    """Every AI call goes through here: check AI isn't paused, call the model, record usage and cost."""
+    """Every AI call goes through here: check AI isn't paused, call the user's own model or the server's, record usage and cost."""
     mode = ""
 
     async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
@@ -131,13 +132,18 @@ class _GatedClient:
 
     async def complete(self, messages: List[dict], *, user_id: str, task: str,
                        timeout: Optional[float] = None) -> LLMReply:
-        usage.check_allowed(user_id)
         try:
-            content, meta = await self._call(messages, task, timeout or settings.llm_timeout_seconds)
+            own = ai_keys.for_user(user_id)
+        except ai_keys.KeyUnreadable:
+            raise LLMError("Your saved AI key can't be read any more. Add it again in Settings.", status.HTTP_400_BAD_REQUEST)
+        usage.check_allowed(user_id, own_key=own is not None)
+        timeout, mode = timeout or settings.llm_timeout_seconds, "own_key" if own else self.mode
+        try:
+            content, meta = await (call_with_own_key(own, messages, timeout) if own else self._call(messages, task, timeout))
         except _BilledError as e:
-            usage.record(user_id, task, mode=self.mode, **e.meta)
+            usage.record(user_id, task, mode=mode, **e.meta)
             raise LLMError("The AI tutor returned an empty response. Please try again.", status.HTTP_502_BAD_GATEWAY)
-        usage_id = usage.record(user_id, task, mode=self.mode, **meta)
+        usage_id = usage.record(user_id, task, mode=mode, **meta)
         return LLMReply(content=content, usage_id=usage_id)
 
     async def complete_json(self, messages: List[dict], *, user_id: str, task: str) -> Tuple[dict, LLMReply]:
@@ -220,6 +226,18 @@ def validate_api_config() -> None:
         raise RuntimeError("LLM_MODE=api but: " + "; ".join(problems))
 
 
+def _read_reply(response, model: str, price: Tuple[float, float]) -> Tuple[str, dict]:
+    content = (response.choices[0].message.content or "").strip()
+    in_tok = getattr(response.usage, "prompt_tokens", 0) or 0
+    out_tok = getattr(response.usage, "completion_tokens", 0) or 0
+    meta = {"provider": model.split("/", 1)[0], "model": model, "input_tokens": in_tok,
+            "output_tokens": out_tok, "cost_usd": in_tok * price[0] + out_tok * price[1]}
+    if not content:
+        # Billed even though empty: record the cost before failing
+        raise _BilledError(meta)
+    return content, meta
+
+
 class ApiClient(_GatedClient):
     """Provider APIs through LiteLLM, with the model chosen per task in config."""
     mode = "api"
@@ -235,16 +253,46 @@ class ApiClient(_GatedClient):
             logger.error(f"{model} call failed: {type(e).__name__}: {_loggable(str(e)[:500], task)}")
             raise LLMError("The AI tutor is unavailable right now. Please try again later.")
 
-        content = (response.choices[0].message.content or "").strip()
-        in_tok = getattr(response.usage, "prompt_tokens", 0) or 0
-        out_tok = getattr(response.usage, "completion_tokens", 0) or 0
-        in_price, out_price = price_for(model) or (0.0, 0.0)
-        meta = {"provider": model.split("/", 1)[0], "model": model, "input_tokens": in_tok,
-                "output_tokens": out_tok, "cost_usd": in_tok * in_price + out_tok * out_price}
-        if not content:
-            # Billed even though empty: record the cost before failing
-            raise _BilledError(meta)
-        return content, meta
+        return _read_reply(response, model, price_for(model) or (0.0, 0.0))
+
+
+def _own_key_error(e: Exception, own: ai_keys.OwnKey) -> LLMError:
+    """What the user can do about it. Never 401/403: the frontend treats 401 as an expired StudyBuddy login."""
+    name, code, text = ai_keys.PROVIDERS[own.provider], getattr(e, "status_code", None), str(e).lower()
+    if isinstance(e, litellm.Timeout):
+        return LLMError(f"{name} took too long to respond. Please try again.")
+    if code in (402, 429) or "credit balance" in text:
+        return LLMError(f"Your {name} account is out of credit, or has made too many requests for now.",
+                        status.HTTP_429_TOO_MANY_REQUESTS)
+    if code in (401, 403) or "api key" in text:
+        return LLMError(f"{name} refused your AI key. Check it in Settings.", status.HTTP_400_BAD_REQUEST)
+    if code == 404:
+        return LLMError(f"{name} has no model called {own.model} for your key. Check it in Settings.", status.HTTP_400_BAD_REQUEST)
+    if code == 400:
+        return LLMError(f"{name} couldn't use {own.model} for this. The model name in Settings may be wrong, or the text too long for it.",
+                        status.HTTP_400_BAD_REQUEST)
+    return LLMError(f"{name} is unavailable right now. Please try again later.")
+
+
+async def call_with_own_key(own: ai_keys.OwnKey, messages: List[dict], timeout: float) -> Tuple[str, dict]:
+    """Costs the server nothing, so it's recorded at $0. A failure never falls back to the server's AI,
+    which would spend its owner's money without anyone noticing."""
+    model = f"{own.provider}/{own.model}"
+    try:
+        response = await litellm.acompletion(model=model, api_key=own.key, messages=api_messages(messages), timeout=timeout)
+    except Exception as e:
+        # The type only: a provider's message can quote part of the key
+        logger.warning(f"Own-key call to {own.provider} failed: {type(e).__name__}")
+        raise _own_key_error(e, own) from None
+    return _read_reply(response, model, (0.0, 0.0))
+
+
+async def check_own_key(own: ai_keys.OwnKey) -> None:
+    """One tiny call, so a wrong key or model name shows up when it's saved and not in the middle of a chat."""
+    try:
+        await call_with_own_key(own, [{"role": "user", "content": "Reply with exactly: OK"}], 30)
+    except _BilledError:
+        pass  # an empty answer still means the key and the model work
 
 
 def parse_json_object(text: str) -> Optional[dict]:

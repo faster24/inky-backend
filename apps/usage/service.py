@@ -90,8 +90,9 @@ def set_paused(paused: bool) -> None:
     get_database()["ai_settings"].update_one({"_id": "global"}, {"$set": {"paused": paused}}, upsert=True)
 
 
-def check_allowed(user_id: str, now: Optional[datetime] = None) -> None:
-    """Raise LLMError if this user may not use AI now. The pause and the spend cap apply to everyone, admins too."""
+def check_allowed(user_id: str, *, own_key: bool = False, now: Optional[datetime] = None) -> None:
+    """Raise LLMError if this user may not use AI now. The pause stops everyone, admins too; the spend cap
+    protects the server's money, so it doesn't stop calls on a user's own key."""
     from fastapi import status
     from apps.chat.llm import LLMError  # local import: llm.py imports this module
     from core.settings import settings
@@ -99,5 +100,5 @@ def check_allowed(user_id: str, now: Optional[datetime] = None) -> None:
     user = get_database()["users"].find_one({"uid": user_id}, {"disabled": 1}) or {}
     if user.get("disabled"):
         raise LLMError("This account has been disabled.", status.HTTP_503_SERVICE_UNAVAILABLE)
-    if is_paused() or spend_today_utc(now) >= settings.ai_daily_spend_cap_usd:
+    if is_paused() or (not own_key and spend_today_utc(now) >= settings.ai_daily_spend_cap_usd):
         raise LLMError("AI features are paused right now. Please try again later.")

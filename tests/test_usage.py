@@ -69,16 +69,16 @@ def test_pause_and_cap_stop_everyone_including_admin(test_db, monkeypatch):
     _user(test_db, "a1", role="admin")
     usage.set_paused(True)
     with pytest.raises(LLMError) as e:
-        usage.check_allowed("a1", NOON_UTC)
+        usage.check_allowed("a1", now=NOON_UTC)
     assert e.value.status_code == 503
     usage.set_paused(False)
-    usage.check_allowed("a1", NOON_UTC)
+    usage.check_allowed("a1", now=NOON_UTC)
     usage.record("a1", "chat", mode="api", cost_usd=1.0, now=NOON_UTC)
     with pytest.raises(LLMError):
-        usage.check_allowed("a1", NOON_UTC)
+        usage.check_allowed("a1", now=NOON_UTC)
 
 
 def test_disabled_user_refused(test_db):
     _user(test_db, disabled=True, role="admin")
     with pytest.raises(LLMError):
-        usage.check_allowed("u1", NOON_UTC)
+        usage.check_allowed("u1", now=NOON_UTC)

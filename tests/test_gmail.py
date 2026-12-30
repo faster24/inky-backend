@@ -115,7 +115,7 @@ def test_an_existing_label_is_reused_whatever_its_case():
 
 def test_mail_replies_are_not_logged(caplog):
     meta = {"provider": "p", "model": "m"}
-    with patch.object(llm.usage, "check_allowed"), patch.object(llm.usage, "record", return_value="1"), \
+    with patch.object(llm.ai_keys, "for_user", return_value=None), patch.object(llm.usage, "check_allowed"), patch.object(llm.usage, "record", return_value="1"), \
             patch.object(llm.llm_client, "_call", AsyncMock(return_value=("PRIVATE-MAIL not json", meta))), caplog.at_level(logging.DEBUG):
         for task in ("mail", "mail_check"):
             with pytest.raises(llm.LLMError):
