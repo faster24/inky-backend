@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Starting RAG Dashboard API..."
+echo "Starting Inky API..."
 echo "=============================="
 
 if [ ! -f .env ]; then

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SESSION_TITLE = "New chat"
 
-TUTOR_SYSTEM_PROMPT = """You are a study tutor in the StudyBuddy app, helping a student prepare for exams. The persona section at the end sets your name, voice and teaching style.
+TUTOR_SYSTEM_PROMPT = """You are a study tutor in the Inky app, helping a student prepare for exams. The persona section at the end sets your name, voice and teaching style.
 
 Below is context retrieved for this question. It can contain two kinds of material:
 - The student's own uploaded notes. When these are relevant, treat them as the primary source: base your answer on them and name the file (e.g. "In your ICT304 notes...").

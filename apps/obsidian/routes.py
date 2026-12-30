@@ -65,7 +65,7 @@ async def verify_device(authorization: str = Header(default="")) -> dict:
     """The plugin's own key. It opens only the routes below, and a student's login doesn't work on them."""
     link = service.by_key(authorization.removeprefix("Bearer ").strip())
     if not link:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This folder is no longer linked to StudyBuddy.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This folder is no longer linked to Inky.")
     return link
 
 

@@ -65,7 +65,7 @@ async def update_persona(persona_id: str, payload: PersonaFields, user: dict = D
     return _run(service.update, user["uid"], persona_id, payload.model_dump(exclude_unset=True))
 
 
-@router.delete("/{persona_id}", summary="Delete a persona. Workspaces using it go back to StudyBuddy")
+@router.delete("/{persona_id}", summary="Delete a persona. Workspaces using it go back to Inky")
 async def delete_persona(persona_id: str, user: dict = Depends(verify_token)):
     _run(service.delete, user["uid"], persona_id)
     return {"deleted": persona_id}

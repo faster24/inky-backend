@@ -106,7 +106,7 @@ def api_messages(messages: List[dict]) -> List[dict]:
 
 
 def _error_for_output(output: str) -> LLMError:
-    # Never return 401/403: the frontend treats 401 as an expired StudyBuddy login
+    # Never return 401/403: the frontend treats 401 as an expired Inky login
     lowered = output.lower()
     # Login first: a logged-out CLI's output can also mention limits, but never the other way round
     if _LOGIN_HINTS.search(lowered):
@@ -257,7 +257,7 @@ class ApiClient(_GatedClient):
 
 
 def _own_key_error(e: Exception, own: ai_keys.OwnKey) -> LLMError:
-    """What the user can do about it. Never 401/403: the frontend treats 401 as an expired StudyBuddy login."""
+    """What the user can do about it. Never 401/403: the frontend treats 401 as an expired Inky login."""
     name, code, text = ai_keys.PROVIDERS[own.provider], getattr(e, "status_code", None), str(e).lower()
     if isinstance(e, litellm.Timeout):
         return LLMError(f"{name} took too long to respond. Please try again.")

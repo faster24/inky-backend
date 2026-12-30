@@ -65,7 +65,7 @@ async def callback(payload: CallbackRequest, user: dict = Depends(verify_token))
         raise _http(e)
 
 
-@router.patch("/gmail", summary="Change what StudyBuddy may do with your mail")
+@router.patch("/gmail", summary="Change what Inky may do with your mail")
 async def change_permissions(payload: PermissionsRequest, user: dict = Depends(verify_token)):
     try:
         return service.set_permissions(user["uid"], payload.model_dump(exclude_none=True))
@@ -81,7 +81,7 @@ async def disconnect(user: dict = Depends(verify_token)):
         raise _http(e)
 
 
-@router.patch("/classroom", summary="Change what StudyBuddy shows from Classroom")
+@router.patch("/classroom", summary="Change what Inky shows from Classroom")
 async def change_classroom(payload: ClassroomRequest, user: dict = Depends(verify_token)):
     try:
         return service.set_classroom(user["uid"], payload.model_dump(exclude_none=True))
