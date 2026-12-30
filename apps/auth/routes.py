@@ -4,9 +4,8 @@ from fastapi import APIRouter, HTTPException, status, Request, Depends
 
 from apps.auth.service import AuthError, auth_service
 from apps.users.models import User
-from apps.invites import service as invites
 from apps.users.schemas import (
-    RegisterRequest,
+    UserCreate,
     UserLogin,
     LoginResponse,
     RefreshTokenRequest,
@@ -20,6 +19,7 @@ from apps.users.schemas import (
 from core.auth_dependencies import require_admin, require_teacher
 from core.middleware import verify_token
 from core.roles import Role
+from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -38,21 +38,17 @@ def _login_response(user: dict) -> LoginResponse:
     response_model=LoginResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
-    description="Create a new user account with email, password and a beta invite code. Returns user data and authentication tokens.",
+    description="Create a new user account with email and password. Returns user data and authentication tokens.",
 )
-async def register(user_data: RegisterRequest):
+async def register(user_data: UserCreate):
+    if not settings.allow_signups:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sign-up is closed on this server.")
     try:
-        code = invites.redeem(user_data.invite_code)
-    except invites.InviteError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.message)
-    try:
-        user = await auth_service.register_user(user_data, invite_code=code)
+        user = await auth_service.register_user(user_data)
         return _login_response(user)
     except AuthError as e:
-        invites.release(code)
         raise HTTPException(status_code=e.status_code, detail=e.message)
     except Exception as e:
-        invites.release(code)
         logger.error(f"Registration failed: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

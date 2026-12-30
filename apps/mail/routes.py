@@ -82,7 +82,7 @@ async def change_finding(finding_id: str, payload: FindingChange, user: dict = D
 
 @router.post("/findings/{finding_id}/knowledge-base", status_code=204, summary="Save to this workspace's knowledge base")
 async def save_finding(finding_id: str, user: dict = Depends(current_workspace)):
-    await _run(findings.save_to_knowledge_base(user["uid"], finding_id, user["workspace_id"], user.get("role")))
+    await _run(findings.save_to_knowledge_base(user["uid"], finding_id, user["workspace_id"]))
 
 
 @router.post("/ask", summary="Ask AI about your mail; replies wait for your approval")

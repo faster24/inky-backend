@@ -18,9 +18,9 @@ from apps.quizzes.service import quiz_service
 from apps.progress.routes import router as progress_router
 from apps.progress import service as progress_service
 from apps.usage import service as usage_service
-from apps.invites import service as invite_service
-from apps.usage.routes import router as usage_router
 from apps.admin.routes import router as admin_router
+from apps.ai_keys.routes import router as ai_keys_router
+from apps.ai_keys import service as ai_key_service
 from apps.plans.routes import router as plans_router
 from apps.plans import service as plan_service
 from apps.notebook.routes import router as notebook_router
@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI):
         quiz_service.ensure_indexes()
         progress_service.ensure_indexes()
         usage_service.ensure_indexes()
-        invite_service.ensure_indexes()
+        ai_key_service.ensure_indexes()
         plan_service.ensure_indexes()
         notebook_service.ensure_indexes()
         favorites_service.ensure_indexes()
@@ -118,8 +118,8 @@ app.include_router(chat_router)
 app.include_router(flashcards_router)
 app.include_router(quizzes_router)
 app.include_router(progress_router)
-app.include_router(usage_router)
 app.include_router(admin_router)
+app.include_router(ai_keys_router)
 app.include_router(plans_router)
 app.include_router(notebook_router)
 app.include_router(favorites_router)

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
     password_reset_expire_minutes: int = 30
+    # False: nobody can register; scripts/create_admin.py still makes accounts
+    allow_signups: bool = True
 
     allowed_origins_str: str = "http://localhost:3000,http://localhost:8000,http://localhost:5173"
 
@@ -61,24 +63,15 @@ class Settings(BaseSettings):
 
     # Pauses AI for everyone once today's (UTC) spend reaches it
     ai_daily_spend_cap_usd: float = 5.0
-    limit_chat_per_day: int = 50
-    limit_flashcards_per_day: int = 5
-    limit_quizzes_per_day: int = 5
-    limit_notebook_per_day: int = 30
-    limit_mail_per_day: int = 20
-    # AI calls that look for events in new mail; each reads up to 15 mails
-    limit_mail_check_per_day: int = 20
 
     # Gmail connection. Left empty, the Integrations page shows Gmail as not available
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
-    # Fernet key that encrypts stored Google tokens. Changing it makes everyone reconnect
+    # Fernet key that encrypts stored Google tokens and users' own AI keys. Changing it makes everyone add them again
     integrations_key: str = ""
 
     max_file_size_mb: int = 20
-    max_documents_per_user: int = 50
-    max_uploads_per_day: int = 10
     allowed_file_types_str: str = "pdf,txt,md"
 
     model_config = ConfigDict(

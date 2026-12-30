@@ -43,11 +43,11 @@ async def test_api_call_records_tokens_and_cost(api_settings, student, test_db):
 
 
 @pytest.mark.asyncio
-async def test_gate_refuses_before_any_provider_call(api_settings, student, monkeypatch):
-    monkeypatch.setattr("core.settings.settings.limit_chat_per_day", 0)
+async def test_gate_refuses_before_any_provider_call(api_settings, student):
+    usage.set_paused(True)
     with patch("apps.chat.llm.litellm.acompletion", AsyncMock()) as call, pytest.raises(LLMError) as e:
         await ApiClient().complete(HI, user_id=student, task="chat")
-    assert e.value.status_code == 429
+    assert e.value.status_code == 503
     call.assert_not_called()
 
 

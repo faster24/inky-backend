@@ -83,6 +83,7 @@ Authentication is handled by the API itself — no external service is needed.
 - Login returns a short-lived **access token** (`id_token` / `access_token`, 30 min) and a
   **refresh token** (7 days), both signed JWTs.
 - Logout and password resets revoke every token issued before them.
+- Anyone can register until `ALLOW_SIGNUPS=False` is set in `.env`.
 - New users get the `student` role. Roles are checked against the database on every request.
 
 ### Step 1: Set a JWT secret
@@ -176,7 +177,7 @@ curl -X POST http://localhost:8000/api/v1/auth/login \
 
 ## 📄 License
 
-This project is licensed under the MIT License - see LICENSE file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
 

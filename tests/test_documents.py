@@ -26,8 +26,8 @@ client = TestClient(app)
 def override_auth_dependency():
     app.dependency_overrides[verify_token] = lambda: {"uid": "test_user"}
     app.dependency_overrides[current_workspace] = lambda: {"uid": "test_user", "workspace_id": "ws_test", "instructions": ""}
-    # Upload limits are covered in test_upload_limits.py; keep these tests off the real database
-    with patch("apps.documents.routes.check_upload_allowed"), patch("apps.documents.routes.usage.record"):
+    # Keep these tests off the real database
+    with patch("apps.documents.routes.usage.record"):
         yield
     app.dependency_overrides = {}
 
