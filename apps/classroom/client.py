@@ -104,7 +104,7 @@ class Classroom:
             if not page or (since and items and _moment(items[-1]["updateTime"]) < since):
                 return out
         # A partly read class would look as if the rest had been removed
-        raise IntegrationError("This class has more in it than StudyBuddy can read.", status.HTTP_502_BAD_GATEWAY)
+        raise IntegrationError("This class has more in it than Inky can read.", status.HTTP_502_BAD_GATEWAY)
 
     async def courses(self) -> List[dict]:
         return await self._all("/courses", "courses", "id,name", studentId="me", courseStates="ACTIVE")

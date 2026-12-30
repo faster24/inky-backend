@@ -80,7 +80,7 @@ def connect(code: str, vault: str, folder: str) -> dict:
     # Taken in one step, so it works once. MongoDB removes expired codes with a delay, so the time is checked too
     found = _codes().find_one_and_delete({"_id": _hash(code), "expires_at": {"$gt": datetime.now(timezone.utc)}})
     if not found:
-        raise NotebookError("This code has expired or was already used. Get a new one from Integrations in StudyBuddy.")
+        raise NotebookError("This code has expired or was already used. Get a new one from Integrations in Inky.")
     _check_free(found["workspace_id"])
     key = KEY_PREFIX + secrets.token_urlsafe(32)
     link = {"id": f"link_{uuid.uuid4().hex[:16]}", "user_id": found["user_id"], "workspace_id": found["workspace_id"],

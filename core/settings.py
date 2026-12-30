@@ -7,7 +7,7 @@ import os
 
 
 class Settings(BaseSettings):
-    app_name: str = "RAG Dashboard"
+    app_name: str = "Inky"
     app_version: str = "1.0.0"
     debug: bool = True
     environment: str = "development"

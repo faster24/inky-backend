@@ -106,7 +106,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="RAG Dashboard API with JWT Authentication",
+    description="Inky API with JWT Authentication",
     lifespan=lifespan,
 )
 

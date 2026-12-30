@@ -105,7 +105,7 @@ def api_messages(messages: List[dict]) -> List[dict]:
 
 
 def _error_for_output(output: str) -> LLMError:
-    # Never return 401/403: the frontend treats 401 as an expired StudyBuddy login
+    # Never return 401/403: the frontend treats 401 as an expired Inky login
     lowered = output.lower()
     # Login first: a logged-out CLI's output can also mention limits, but never the other way round
     if _LOGIN_HINTS.search(lowered):

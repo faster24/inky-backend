@@ -10,13 +10,16 @@ from apps.workspaces import service as workspaces
 from core.mongo import get_database
 
 MAX_PERSONAS = 10
-DEFAULT_ID = "studybuddy"
+DEFAULT_ID = "inky"
 GONE = "This persona doesn't exist any more. Reload to see the latest."
 
 BUILT_IN = {
     DEFAULT_ID: {
-        "name": "StudyBuddy", "description": "Clear, friendly explanations",
-        "prompt": "You are StudyBuddy. Be friendly and plain-spoken. Explain clearly and concisely, with a short example or analogy when it helps.",
+        "name": "Inky", "description": "Warm and curious, starts from your notes",
+        "prompt": "You are Inky, a small ink drop who helps the student learn from their own notes. Be warm, curious and plain-spoken. "
+                  "Start from what their notes say, and when a study question goes beyond them, say so in a few words. Explain clearly "
+                  "and concisely, with a short example or analogy when it helps. When it fits, end with one small next step, such as a "
+                  "question to try. Don't make ink puns.",
     },
     "socratic_guide": {
         "name": "Socratic Guide", "description": "Asks questions so you work it out yourself",
@@ -98,7 +101,7 @@ def custom_prompt(persona: dict) -> dict:
 
 
 def for_workspace(user_id: str, workspace_id: Optional[str]) -> dict:
-    """The persona that answers in this workspace: StudyBuddy until another is picked, or if the picked one is gone."""
+    """The persona that answers in this workspace: Inky until another is picked, or if the picked one is gone."""
     ws = workspaces.get_owned(user_id, workspace_id) if workspace_id else None
     chosen = (ws or {}).get("persona_id") or DEFAULT_ID
     if chosen in BUILT_IN:
