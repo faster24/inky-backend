@@ -76,7 +76,7 @@ def test_other_users_workspaces_are_invisible(ws_db, as_user):
 async def test_current_workspace_dependency(ws_db):
     from fastapi import HTTPException
     from apps.workspaces.deps import current_workspace
-    user = {"uid": "user_a", "role": "student"}
+    user = {"uid": "user_a"}
     default = await current_workspace(None, user)
     assert default["workspace_is_default"] is True
     bio = workspaces.create("user_a", "Biology", "Be brief.")
@@ -87,7 +87,7 @@ async def test_current_workspace_dependency(ws_db):
         await current_workspace(bio["id"], user)
     assert e.value.status_code == 404
     with pytest.raises(HTTPException):
-        await current_workspace(bio["id"], {"uid": "user_b", "role": "student"})
+        await current_workspace(bio["id"], {"uid": "user_b"})
 
 
 # --- prompts, move, delete, migration --------------------------------------------

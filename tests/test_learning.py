@@ -66,10 +66,6 @@ def test_parse_json_object_rejects_invalid(text):
 
 # --- Flashcards ------------------------------------------------------------------
 
-def test_flashcards_require_auth():
-    assert client.post("/api/v1/flashcards/generate", json={"genre": "Chemistry"}).status_code == 401
-
-
 def test_generate_flashcards(test_db, as_user, fake_sources):
     as_user("user_a")
     with patch("apps.chat.llm.llm_client.complete", AsyncMock(return_value=LLMReply(content=FLASHCARD_REPLY))):
@@ -204,7 +200,7 @@ def test_quiz_request_validation(test_db, as_user):
 
 def test_update_profile(test_db, as_user):
     test_db["users"].insert_one({
-        "uid": "user_a", "email": "a@example.com", "display_name": None, "role": "student",
+        "uid": "user_a", "email": "a@example.com", "display_name": None,
         "created_at": datetime.now(timezone.utc), "token_version": 0,
     })
     as_user("user_a")

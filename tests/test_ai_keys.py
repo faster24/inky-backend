@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from apps.ai_keys import service as ai_keys
 from apps.chat import llm
 from apps.chat.llm import LLMError
-from apps.usage import service as usage
 from core.settings import settings
 from manage import app
 
@@ -18,7 +17,7 @@ client = TestClient(app)
 K = "/api/v1/ai-key"
 SECRET = "sk-test-SECRET-1234"
 MINE = {"provider": "openrouter", "model": "acme/small:free", "key": SECRET}
-SERVER = ("from the server", {"provider": "claude-code", "model": "claude-code"})
+CLAUDE = ("from claude", {"provider": "claude", "model": "claude"})
 
 
 def _reply(text="from my key"):
@@ -35,8 +34,9 @@ def ai(test_db, as_user, monkeypatch):
     monkeypatch.setattr(settings, "integrations_key", Fernet.generate_key().decode())
     as_user("user_a")
     with patch.object(llm.litellm, "acompletion", AsyncMock(return_value=_reply())) as mine, \
-            patch.object(llm.llm_client, "_call", AsyncMock(return_value=SERVER)) as server:
-        yield SimpleNamespace(db=test_db, mine=mine, server=server)
+            patch.object(llm, "installed", lambda: ["claude"]), \
+            patch.object(llm, "call_cli", AsyncMock(return_value=CLAUDE)) as cli:
+        yield SimpleNamespace(db=test_db, mine=mine, cli=cli)
 
 
 async def _ask(uid="user_a"):
@@ -52,13 +52,13 @@ def test_the_key_is_checked_then_stored_encrypted_and_never_sent_back(ai):
 
 
 @pytest.mark.asyncio
-async def test_own_key_is_used_only_for_its_owner_and_costs_the_server_nothing(ai):
+async def test_own_key_is_used_only_for_its_owner_and_costs_nothing_here(ai):
     client.put(K, json=MINE)
-    assert await _ask() == "from my key" and await _ask("user_b") == "from the server"
+    assert await _ask() == "from my key" and await _ask("user_b") == "from claude"
     record = ai.db["ai_usage"].find_one({"user_id": "user_a"})
     assert (record["mode"], record["cost_usd"], record["input_tokens"]) == ("own_key", 0.0, 1000)
     client.delete(K)
-    assert await _ask() == "from the server"
+    assert await _ask() == "from claude"
 
 
 @pytest.mark.asyncio
@@ -70,13 +70,13 @@ async def test_own_key_is_used_only_for_its_owner_and_costs_the_server_nothing(a
     (litellm.Timeout, 503, "too long"),
     (litellm.APIConnectionError, 503, "unavailable"),
 ])
-async def test_a_failing_own_key_says_why_and_never_uses_the_server(ai, caplog, kind, code, says):
+async def test_a_failing_own_key_says_why_and_never_uses_another_ai(ai, caplog, kind, code, says):
     client.put(K, json=MINE)
     ai.mine.side_effect = _failure(kind)
     with caplog.at_level(logging.DEBUG), pytest.raises(LLMError) as e:
         await _ask()
     assert e.value.status_code == code and says in e.value.message
-    ai.server.assert_not_called()
+    ai.cli.assert_not_called()
     assert "SECRET" not in caplog.text + e.value.message
 
 
@@ -88,15 +88,10 @@ def test_a_key_that_fails_its_check_is_not_saved(ai):
 
 
 @pytest.mark.asyncio
-async def test_own_key_works_past_the_spend_cap_but_not_past_the_pause(ai, monkeypatch):
+async def test_own_key_works_past_the_spend_cap(ai, monkeypatch):
     client.put(K, json=MINE)
     monkeypatch.setattr(settings, "ai_daily_spend_cap_usd", 0.0)
     assert await _ask() == "from my key"
-    with pytest.raises(LLMError, match="paused"):
-        await _ask("user_b")
-    usage.set_paused(True)
-    with pytest.raises(LLMError, match="paused"):
-        await _ask()
 
 
 @pytest.mark.asyncio
@@ -106,10 +101,22 @@ async def test_a_key_that_cant_be_decrypted_any_more_asks_for_it_again(ai, monke
         monkeypatch.setattr(settings, "integrations_key", changed)
         with pytest.raises(LLMError, match="Add it again"):
             await _ask()
-    ai.server.assert_not_called()
+    ai.cli.assert_not_called()
 
 
-# An empty key or another provider would make LiteLLM use the server's own credentials
+def test_saving_a_key_picks_it_and_it_stays_saved_while_a_cli_is_used(ai):
+    ai.db["users"].insert_one({"uid": "user_a"})
+    client.put(K, json=MINE)
+    using = lambda: client.get("/api/v1/ai").json()["using"]  # noqa: E731
+    assert using() == "key"
+    client.put("/api/v1/ai", json={"choice": "claude"})
+    assert using() == "claude" and client.get(K).json()["last4"] == "1234"
+    client.put("/api/v1/ai", json={"choice": "key"})
+    client.delete(K)
+    assert using() == "claude"
+
+
+# An empty key or another provider would make LiteLLM use the credentials in .env
 @pytest.mark.parametrize("change", [{"key": ""}, {"key": "   "}, {"key": "has space inside"}, {"provider": "bedrock"},
                                     {"provider": "ollama"}, {"model": ""}, {"model": "a b"}])
 def test_bad_input_never_reaches_a_provider(ai, change):

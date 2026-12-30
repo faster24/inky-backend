@@ -21,7 +21,7 @@ def _day(offset):
 @pytest.fixture
 def docs(test_db, as_user):
     """user_a owns two processed documents with 15 and 5 chunks; user_b owns one."""
-    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "role": "student"})
+    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com"})
     for doc_id, owner, n, state in [("d1", "user_a", 15, "completed"), ("d2", "user_a", 5, "completed"),
                                     ("dx", "user_b", 3, "completed"), ("dp", "user_a", 2, "processing")]:
         test_db["metadata"].insert_one({"id": doc_id, "user_id": owner, "status": state, "filename": f"{doc_id}.pdf"})

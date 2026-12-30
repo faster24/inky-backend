@@ -20,7 +20,6 @@ from apps.documents.schemas import (
 from apps.workspaces import service as workspaces
 from apps.workspaces.deps import current_workspace
 from core.middleware import verify_token
-from core.auth_dependencies import require_admin
 from core.settings import settings
 from apps.usage import service as usage
 import logging
@@ -55,13 +54,6 @@ async def read_limited(file: UploadFile) -> bytes:
             )
         parts.append(chunk)
     return b"".join(parts)
-
-
-def _chunking_for(user_data: dict, chunk_size: int, chunk_overlap: int) -> Optional[ChunkingConfig]:
-    # Only admins may tune chunking; tiny chunks from anyone else would mean a flood of embeddings
-    if user_data.get("role") != "admin":
-        return None
-    return ChunkingConfig(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
 
 async def index_pages(doc_id: str, user_id: str, pages: List[tuple], chunk_size: int, chunk_overlap: int, *,
@@ -188,7 +180,7 @@ async def upload_document(
     user_data: dict = Depends(current_workspace)
 ):
     user_id = user_data["uid"]
-    return await process_document(user_id, file, _chunking_for(user_data, chunk_size, chunk_overlap),
+    return await process_document(user_id, file, ChunkingConfig(chunk_size=chunk_size, chunk_overlap=chunk_overlap),
                                   workspace_id=user_data["workspace_id"])
 
 
@@ -205,7 +197,7 @@ async def upload_documents_batch(
     user_data: dict = Depends(current_workspace)
 ):
     user_id = user_data["uid"]
-    config = _chunking_for(user_data, chunk_size, chunk_overlap)
+    config = ChunkingConfig(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     
     successful = []
     failed = []
@@ -396,12 +388,11 @@ async def health_check():
     "/questions/upload",
     response_model=QuestionUploadResponse,
     summary="Upload questions from JSON",
-    description="Upload a JSON file containing a list of questions to be embedded and inserted into the shared questions collection. Admin only."
+    description="Upload a JSON file containing a list of questions to be embedded and inserted into the questions collection."
 )
 async def upload_questions_json(
     file: UploadFile = File(...),
-    # Admin only: the bank is shared by every user's chat and quizzes
-    user_data: dict = Depends(require_admin)
+    user_data: dict = Depends(verify_token)
 ):
     if not file.filename.endswith(".json"):
         raise HTTPException(

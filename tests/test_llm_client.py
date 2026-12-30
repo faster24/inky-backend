@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from apps.chat import llm
-from apps.chat.llm import ApiClient, CliClient, LLMError, validate_api_config
+from apps.chat.llm import LLMError, llm_client, validate_api_config
 from apps.usage import service as usage
 
 HI = [{"role": "user", "content": "hi"}]
@@ -18,6 +18,7 @@ def _response(content="hello", prompt=1000, completion=500):
 
 @pytest.fixture
 def api_settings(monkeypatch):
+    monkeypatch.setattr("core.settings.settings.llm_mode", "api")
     for task in ("chat", "flashcards", "quizzes", "notebook", "mail", "mail_check"):
         monkeypatch.setattr(f"core.settings.settings.llm_model_{task}", "acme/small")
     monkeypatch.setattr("core.settings.settings.llm_price_overrides_json", PRICES)
@@ -25,14 +26,14 @@ def api_settings(monkeypatch):
 
 @pytest.fixture
 def student(test_db):
-    test_db["users"].insert_one({"uid": "s1", "email": "s1@x.com", "role": "student"})
+    test_db["users"].insert_one({"uid": "s1", "email": "s1@x.com"})
     return "s1"
 
 
 @pytest.mark.asyncio
 async def test_api_call_records_tokens_and_cost(api_settings, student, test_db):
     with patch("apps.chat.llm.litellm.acompletion", AsyncMock(return_value=_response())) as call:
-        reply = await ApiClient().complete(HI, user_id=student, task="chat")
+        reply = await llm_client.complete(HI, user_id=student, task="chat")
     assert reply.content == "hello"
     assert call.call_args.kwargs["model"] == "acme/small"
     rec = test_db["ai_usage"].find_one()
@@ -44,10 +45,10 @@ async def test_api_call_records_tokens_and_cost(api_settings, student, test_db):
 
 @pytest.mark.asyncio
 async def test_gate_refuses_before_any_provider_call(api_settings, student):
-    usage.set_paused(True)
+    usage.record(student, "chat", mode="api", cost_usd=99.0)
     with patch("apps.chat.llm.litellm.acompletion", AsyncMock()) as call, pytest.raises(LLMError) as e:
-        await ApiClient().complete(HI, user_id=student, task="chat")
-    assert e.value.status_code == 503
+        await llm_client.complete(HI, user_id=student, task="chat")
+    assert e.value.status_code == 429
     call.assert_not_called()
 
 
@@ -55,7 +56,7 @@ async def test_gate_refuses_before_any_provider_call(api_settings, student):
 async def test_billed_empty_reply_is_recorded_then_fails(api_settings, student, test_db):
     with patch("apps.chat.llm.litellm.acompletion", AsyncMock(return_value=_response(content=""))), \
          pytest.raises(LLMError):
-        await ApiClient().complete(HI, user_id=student, task="chat")
+        await llm_client.complete(HI, user_id=student, task="chat")
     assert usage.spend_today_utc() > 0
 
 
@@ -63,21 +64,22 @@ async def test_billed_empty_reply_is_recorded_then_fails(api_settings, student, 
 async def test_provider_error_is_never_401_and_not_recorded(api_settings, student, test_db):
     with patch("apps.chat.llm.litellm.acompletion", AsyncMock(side_effect=RuntimeError("bad key"))), \
          pytest.raises(LLMError) as e:
-        await ApiClient().complete(HI, user_id=student, task="chat")
+        await llm_client.complete(HI, user_id=student, task="chat")
     assert e.value.status_code == 503
     assert test_db["ai_usage"].count_documents({}) == 0
 
 
 @pytest.mark.asyncio
-async def test_cli_records_zero_cost(student, test_db):
-    with patch.object(CliClient, "_call", AsyncMock(return_value=("ok", {"provider": "claude-code", "model": "claude-code"}))):
-        await CliClient().complete(HI, user_id=student, task="chat")
+async def test_a_cli_records_zero_cost(student, test_db, monkeypatch):
+    monkeypatch.setattr("core.settings.settings.llm_mode", "cli")
+    with patch.object(llm, "installed", lambda: ["codex"]), \
+         patch.object(llm, "call_cli", AsyncMock(return_value=("ok", {"provider": "codex", "model": "codex"}))):
+        await llm_client.complete(HI, user_id=student, task="chat")
     rec = test_db["ai_usage"].find_one()
-    assert (rec["mode"], rec["cost_usd"]) == ("cli", 0.0)
+    assert (rec["mode"], rec["provider"], rec["cost_usd"]) == ("cli", "codex", 0.0)
 
 
 def test_startup_check(monkeypatch, api_settings):
-    monkeypatch.setattr("core.settings.settings.llm_mode", "api")
     validate_api_config()  # every model priced through the override
     monkeypatch.setattr("core.settings.settings.llm_price_overrides_json", "")
     monkeypatch.setattr(llm.litellm, "get_model_info", lambda m: (_ for _ in ()).throw(Exception("unknown")))

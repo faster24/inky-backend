@@ -1,5 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+import pytest
+
+from apps.chat.llm import LLMError
 from apps.usage import service as usage
 
 NOON_UTC = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
@@ -49,36 +52,10 @@ def test_spend_includes_uncounted_calls(test_db):
     assert usage.spend_today_utc(NOON_UTC) == 0.75
 
 
-def test_pause_switch(test_db):
-    assert usage.is_paused() is False
-    usage.set_paused(True)
-    assert usage.is_paused() is True
-    usage.set_paused(False)
-    assert usage.is_paused() is False
-
-
-# --- AI gate ------------------------------------------------------------------------
-
-import pytest
-
-from apps.chat.llm import LLMError
-
-
-def test_pause_and_cap_stop_everyone_including_admin(test_db, monkeypatch):
+def test_the_spend_cap_stops_ai_until_the_next_utc_day(test_db, monkeypatch):
     monkeypatch.setattr("core.settings.settings.ai_daily_spend_cap_usd", 1.0)
-    _user(test_db, "a1", role="admin")
-    usage.set_paused(True)
-    with pytest.raises(LLMError) as e:
-        usage.check_allowed("a1", now=NOON_UTC)
-    assert e.value.status_code == 503
-    usage.set_paused(False)
-    usage.check_allowed("a1", now=NOON_UTC)
-    usage.record("a1", "chat", mode="api", cost_usd=1.0, now=NOON_UTC)
-    with pytest.raises(LLMError):
-        usage.check_allowed("a1", now=NOON_UTC)
-
-
-def test_disabled_user_refused(test_db):
-    _user(test_db, disabled=True, role="admin")
-    with pytest.raises(LLMError):
-        usage.check_allowed("u1", now=NOON_UTC)
+    usage.check_spend_cap(NOON_UTC)
+    usage.record("u1", "chat", mode="api", cost_usd=1.0, now=NOON_UTC)
+    with pytest.raises(LLMError, match="spending limit"):
+        usage.check_spend_cap(NOON_UTC)
+    usage.check_spend_cap(NOON_UTC + timedelta(days=1))

@@ -2,9 +2,7 @@ from typing import Optional
 
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from apps.chat.llm import LLMError, claude_installed, llm_client
-from core.auth_dependencies import require_admin
-from core.settings import settings
+from apps.chat.llm import LLMError
 from apps.chat.schemas import (
     ChatSessionCreateRequest,
     ChatSessionResponse,
@@ -114,19 +112,3 @@ async def send_session_message(
     except Exception as e:
         logger.error(f"Error sending chat message: {e}")
         raise HTTPException(status_code=500, detail="Failed to generate a response")
-
-
-@router.get("/llm/providers", summary="Show the AI mode and whether Claude Code is installed (admin)")
-async def list_providers(user_data: dict = Depends(require_admin)):
-    return {"mode": settings.llm_mode, "claude_installed": claude_installed()}
-
-
-@router.post("/llm/test", summary="Send a tiny prompt to check the AI is reachable (admin)")
-async def test_provider(user_data: dict = Depends(require_admin)):
-    try:
-        reply = await llm_client.complete(
-            [{"role": "user", "content": "Reply with exactly: OK"}], user_id=user_data["uid"], task="chat", timeout=60
-        )
-    except LLMError as e:
-        return {"ok": False, "message": e.message}
-    return {"ok": True, "message": reply.content[:200]}

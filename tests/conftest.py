@@ -1,10 +1,9 @@
-import os
-
-# Settings are read at import time, so the secret must be set before the app is imported
-os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-that-is-long-enough-for-hs256")
-
 import pytest
 from unittest.mock import patch
+
+from core.middleware import LOCAL_HOSTS
+
+LOCAL_HOSTS.add("testserver")  # the host name TestClient sends
 
 
 @pytest.fixture
@@ -30,7 +29,6 @@ def test_db():
         "apps.progress.service.get_database",
         "apps.usage.service.get_database",
         "apps.ai_keys.service.get_database",
-        "apps.admin.routes.get_database",
         "apps.plans.service.get_database",
         "apps.notebook.service.get_database",
         "apps.notebook.favorites.get_database",
@@ -81,12 +79,12 @@ def pytest_sessionfinish(session, exitstatus):
 
 @pytest.fixture
 def as_user():
-    """Authenticate requests as the given uid by overriding verify_token."""
+    """Answer requests as the given uid by overriding verify_token."""
     from core.middleware import verify_token
     from manage import app
 
-    def login(uid, role="student"):
-        app.dependency_overrides[verify_token] = lambda: {"uid": uid, "role": role}
+    def login(uid):
+        app.dependency_overrides[verify_token] = lambda: {"uid": uid}
 
     yield login
     app.dependency_overrides = {}
