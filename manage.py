@@ -16,7 +16,7 @@ from apps.flashcards.service import flashcard_service
 from apps.quizzes.routes import router as quizzes_router
 from apps.quizzes.service import quiz_service
 from apps.progress.routes import router as progress_router
-from apps.progress.service import progress_service
+from apps.progress import service as progress_service
 from apps.usage import service as usage_service
 from apps.invites import service as invite_service
 from apps.usage.routes import router as usage_router

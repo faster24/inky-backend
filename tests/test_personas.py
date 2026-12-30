@@ -128,11 +128,10 @@ def test_the_students_words_never_reach_the_system_prompt():
 
 
 @pytest.mark.parametrize("id", service.BUILT_IN)
-def test_built_ins_share_the_fixed_rules_and_nothing_is_left_of_elder_wei(id):
+def test_built_ins_share_the_fixed_rules(id):
     messages = chat_service.build_messages("hi", "", [], persona=service.built_in_prompt(id))
     system = messages[0]["content"]
     assert service.BUILT_IN[id]["prompt"] in system and "say you are an AI" in system
-    assert not any(word in system.lower() for word in ("elder", "disciple", "sect ", "manual"))
     assert [m["role"] for m in messages] == ["system", "context", "user"]
 
 

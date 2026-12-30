@@ -12,7 +12,7 @@ from apps.chat.llm import LLMError, llm_client, preferences
 from apps.flashcards import decks
 from apps.flashcards.schedule import next_review
 from apps.usage import service as usage
-from apps.progress.service import progress_service
+from apps.progress import service as progress
 from apps.retrieval.service import MATERIAL_QUERY_CHARS, SourceBundle, material, retrieval_service
 from apps.workspaces import service as workspaces
 from core.mongo import get_database
@@ -234,13 +234,8 @@ class FlashcardService:
         )
         if not card:
             raise FlashcardNotFound(card_id)
-        try:
-            progress = progress_service.record_review(user_id, card, result, tz)
-        except Exception as e:
-            logger.error(f"Recording review of {card_id} failed: {e}")
-            progress = None
-        return {"card_id": card_id, "result": result, "review_count": card["review_count"],
-                "due_day": due_day, "progress": progress}
+        progress.record(user_id, "review", card_id, card.get("topic") or card.get("genre"), tz)
+        return {"card_id": card_id, "result": result, "review_count": card["review_count"], "due_day": due_day}
 
     def add_missed_question(self, user_id: str, quiz: dict, question: dict) -> None:
         """Turn a missed quiz question into a review card due today. Missing it again resets the card."""
