@@ -29,7 +29,7 @@ MODE_HINTS = {
     "exam": "Exam-style cards focused on definitions, key facts and common mistakes.",
 }
 
-FLASHCARD_SYSTEM_PROMPT = """You are StudyBuddy, an expert tutor who writes high-quality study flashcards.
+FLASHCARD_SYSTEM_PROMPT = """You are Inky, an expert tutor who writes high-quality study flashcards.
 
 Write {count} flashcards. Ground them in the numbered sources below when they are relevant; if the sources are missing or unrelated, use accurate general subject knowledge instead.
 

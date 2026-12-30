@@ -1,13 +1,13 @@
-# 🤖 RAG Dashboard API
+# 🤖 Inky API
 
-Welcome to the RAG Dashboard API! This is a FastAPI-based web service with built-in JWT authentication (users stored in MongoDB).
+Welcome to the Inky API! This is a FastAPI-based web service with built-in JWT authentication (users stored in MongoDB).
 
 ## 🛠️ Quick Setup (3 Easy Steps)
 
 ### Step 1: Get the Code
 ```bash
-git clone <your-repo-url>
-cd nerd_dashboard
+git clone https://github.com/faster24/inky-backend.git nerd-RAG-backend
+cd nerd-RAG-backend
 ```
 
 ### Step 2: Install Dependencies
@@ -48,7 +48,7 @@ Docker is like a "magic box" that contains everything your app needs.
 
 4. **Check if it's working**:
    - Open `http://localhost:8000` in your browser
-   - You should see: `{"name":"NERD_Dashboard","version":"1.0.0","status":"running"}`
+   - You should see: `{"name":"Inky","version":"1.0.0","status":"running"}`
 
 ### Option B: Manual Setup (For Learning)
 
@@ -106,7 +106,7 @@ code to the **server log**; submit it to `POST /api/v1/auth/password-reset/confi
 ### Example `.env`
 ```bash
 # App settings
-APP_NAME=NERD Dashboard
+APP_NAME=Inky
 DEBUG=True
 
 # Server

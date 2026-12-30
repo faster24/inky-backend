@@ -20,7 +20,7 @@ NAMES = {GMAIL: "Gmail", CLASSROOM: "Google Classroom"}
 # Everything kept about a service, deleted when it is disconnected
 KEPT = {GMAIL: ("mail_findings", "mail_actions"), CLASSROOM: ("classroom_items",)}
 STATE_MINUTES = 10
-# What each switch needs from Google. Sending has no scope of its own, so only StudyBuddy enforces it.
+# What each switch needs from Google. Sending has no scope of its own, so only Inky enforces it.
 NEEDS = {"find_events": google.READ, "organise": google.MODIFY, "send": google.MODIFY}
 DEFAULTS = {"find_events": True, "organise": False, "send": False}
 CLASSROOM_DEFAULTS = {"announcements": True, "remind_minutes": 1440}
@@ -130,11 +130,11 @@ async def finish_connect(user_id: str, state: str, code: str) -> dict:
     provider = started.get("provider", GMAIL)
     if provider == CLASSROOM:
         if google.COURSES not in scopes or not {google.COURSEWORK, google.COURSEWORK_ALIAS} & set(scopes):
-            raise IntegrationError("StudyBuddy needs permission to see your classes and homework. Connect again and leave them ticked.")
+            raise IntegrationError("Inky needs permission to see your classes and homework. Connect again and leave them ticked.")
         address = await google.account_email(token["access_token"])
     else:
         if google.READ not in scopes and google.MODIFY not in scopes:
-            raise IntegrationError("StudyBuddy needs permission to read your mail. Connect again and leave it ticked.")
+            raise IntegrationError("Inky needs permission to read your mail. Connect again and leave it ticked.")
         address = await google.address(token["access_token"])
 
     old = find(user_id, provider)
@@ -205,7 +205,7 @@ def _reconnect(provider: str) -> IntegrationError:
 
 
 def needs_reconnect(user_id: str, provider: str = GMAIL) -> IntegrationError:
-    """Marks the connection and returns the error to raise. Never a 401: the browser reads that as a StudyBuddy logout."""
+    """Marks the connection and returns the error to raise. Never a 401: the browser reads that as an Inky logout."""
     _integrations().update_one({"user_id": user_id, "provider": provider}, {"$set": {"status": "reconnect"}})
     return _reconnect(provider)
 
@@ -230,7 +230,7 @@ def _forget(user_id: str, provider: str) -> None:
 async def disconnect(user_id: str, provider: str = GMAIL) -> dict:
     """Deletes everything kept about the service. `revoked` is False if Google wasn't told to end the access."""
     found = _connected(user_id, provider)
-    # Google ends every permission this account gave StudyBuddy, so telling it would break the other service too
+    # Google ends every permission this account gave Inky, so telling it would break the other service too
     shared = bool(_integrations().find_one({"user_id": user_id, "provider": {"$ne": provider}, "address": found["address"]}))
     revoked = False
     if not shared:

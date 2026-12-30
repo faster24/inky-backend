@@ -47,11 +47,11 @@ def pick(id, ws=None):
     return client.put(f"{P}/selected", json={"id": id}, headers={"X-Workspace-Id": ws} if ws else {})
 
 
-def test_starts_on_studybuddy_with_three_more_built_in(db):
+def test_starts_on_inky_with_three_more_built_in(db):
     data = listed()
-    assert [p["name"] for p in data["built_in"]] == ["StudyBuddy", "Socratic Guide", "Exam Coach", "Patient Explainer"]
+    assert [p["name"] for p in data["built_in"]] == ["Inky", "Socratic Guide", "Exam Coach", "Patient Explainer"]
     assert all(set(p) == {"id", "name", "description"} for p in data["built_in"])  # the prompt text stays on the server
-    assert (data["custom"], data["selected"]) == ([], "studybuddy")
+    assert (data["custom"], data["selected"]) == ([], "inky")
 
 
 def test_create_change_and_delete(db):
@@ -97,14 +97,15 @@ def test_each_workspace_keeps_its_own_choice_until_the_persona_is_deleted(db):
     assert pick("exam_coach").status_code == 200
     assert (listed(bio["id"])["selected"], listed()["selected"]) == (made["id"], "exam_coach")
     client.delete(f"{P}/{made['id']}")
-    assert (listed(bio["id"])["selected"], listed()["selected"]) == ("studybuddy", "exam_coach")
+    assert (listed(bio["id"])["selected"], listed()["selected"]) == ("inky", "exam_coach")
     assert "persona_id" not in db["workspaces"].find_one({"id": bio["id"]})
 
 
-def test_a_choice_that_points_nowhere_falls_back(db):
+@pytest.mark.parametrize("gone", ["persona_gone", "studybuddy"])  # studybuddy was the default's id before Inky
+def test_a_choice_that_points_nowhere_falls_back(db, gone):
     ws = workspaces.get_default("user_a")
-    db["workspaces"].update_one({"id": ws["id"]}, {"$set": {"persona_id": "persona_gone"}})
-    assert listed()["selected"] == "studybuddy"
+    db["workspaces"].update_one({"id": ws["id"]}, {"$set": {"persona_id": gone}})
+    assert listed()["selected"] == "inky"
 
 
 def test_every_choice_in_the_form_has_its_text():
@@ -141,9 +142,9 @@ def test_replies_keep_the_name_of_the_persona_that_wrote_them(db, llm):
     db["chat_messages"].insert_one({"id": "old", "session_id": session, "role": "assistant", "content": "Greetings.",
                                     "created_at": workspaces.get_default("user_a")["created_at"]})
     made = add()
-    assert client.post(url, json={"content": "one"}).json()["persona"] == "StudyBuddy"
+    assert client.post(url, json={"content": "one"}).json()["persona"] == "Inky"
     pick(made["id"])
     assert client.post(url, json={"content": "two"}).json()["persona"] == "Coach Kim"
     assert "Calls me champ." in llm.call_args.args[0][1]["content"]
     client.delete(f"{P}/{made['id']}")
-    assert [m["persona"] for m in client.get(url).json()["messages"]] == [None, None, "StudyBuddy", None, "Coach Kim"]
+    assert [m["persona"] for m in client.get(url).json()["messages"]] == [None, None, "Inky", None, "Coach Kim"]

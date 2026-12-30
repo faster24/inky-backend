@@ -24,7 +24,7 @@ DIFFICULTY_HINTS = {
     "hard": "Multi-step reasoning, application to new situations and subtle distractors.",
 }
 
-QUIZ_SYSTEM_PROMPT = """You are StudyBuddy, an expert exam writer.
+QUIZ_SYSTEM_PROMPT = """You are Inky, an expert exam writer.
 
 Write exactly {count} multiple-choice questions. Ground them in the numbered sources below when they are relevant; if the sources are missing or unrelated, use accurate general subject knowledge instead.
 

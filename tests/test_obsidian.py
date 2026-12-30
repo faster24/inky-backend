@@ -123,7 +123,7 @@ def test_state_has_records_but_no_text(o):
 
 def test_a_push_needs_the_version_it_was_decided_on(o):
     page = note(o)
-    notebook.save_content("user_a", page["id"], "Cells", doc("typed in StudyBuddy"), 1)
+    notebook.save_content("user_a", page["id"], "Cells", doc("typed in Inky"), 1)
     assert put(o, page, content=doc("from Obsidian")).status_code == 409
     assert "typed in" in str(notebook.get("user_a", page["id"])["content"])
     saved = put(o, {**page, "version": 2}, content=doc("from Obsidian"))
