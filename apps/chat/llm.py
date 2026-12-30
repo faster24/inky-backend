@@ -123,7 +123,7 @@ class _BilledError(Exception):
 
 
 class _GatedClient:
-    """Every AI call goes through here: check the user's limits, call the model, record usage and cost."""
+    """Every AI call goes through here: check AI isn't paused, call the model, record usage and cost."""
     mode = ""
 
     async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
@@ -131,7 +131,7 @@ class _GatedClient:
 
     async def complete(self, messages: List[dict], *, user_id: str, task: str,
                        timeout: Optional[float] = None) -> LLMReply:
-        usage.check_allowed(user_id, task)
+        usage.check_allowed(user_id)
         try:
             content, meta = await self._call(messages, task, timeout or settings.llm_timeout_seconds)
         except _BilledError as e:

@@ -257,5 +257,5 @@ def test_many_notes_are_indexed_in_parts(tutor, monkeypatch):
 def test_a_synced_page_has_a_name_as_a_source_and_isnt_a_document(tutor):
     page = note(tutor, "Krebs cycle")
     assert document_service.get_filenames([page["id"]]) == {page["id"]: "Krebs cycle"}
-    assert document_service.count_user_documents("user_a") == 0
+    assert document_service.db.metadata.count_documents({"user_id": "user_a"}) == 0
     assert favorites._existing_docs("user_a", [{"sources": [{"doc_id": page["id"]}]}]) == {page["id"]}

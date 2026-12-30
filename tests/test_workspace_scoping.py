@@ -55,7 +55,7 @@ def test_upload_stamps_the_workspace_on_metadata_and_chunks(two):
         saved["ws"] = workspace_id
 
     import io
-    with patch("apps.documents.routes.check_upload_allowed"), patch("apps.documents.routes.usage.record"), \
+    with patch("apps.documents.routes.usage.record"), \
          patch("apps.documents.routes.extract_text", lambda c, t: "notes"), \
          patch("apps.documents.routes.chunk_text", lambda text, **k: ["notes"]), \
          patch("apps.documents.routes.embed_texts", lambda chunks: [[0.0]]), \

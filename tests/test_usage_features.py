@@ -1,4 +1,4 @@
-"""Features mark usage counted only for a usable result, and refuse at the daily limit."""
+"""Features mark usage counted only for a usable result."""
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from apps.chat import llm
 from apps.usage import service as usage
 from manage import app
-from tests.test_learning import FLASHCARD_REPLY, QUIZ_JSON, fake_sources  # noqa: F401 (fixture)
+from tests.test_learning import QUIZ_JSON, fake_sources  # noqa: F401 (fixture)
 
 client = TestClient(app)
 META = {"provider": "claude-code", "model": "claude-code"}
@@ -42,17 +42,6 @@ def test_unusable_quiz_is_recorded_but_not_counted(test_db, as_user, fake_source
     assert test_db["ai_usage"].count_documents({"task": "quizzes"}) == 1
 
 
-def test_flashcards_limit_returns_429(test_db, as_user, fake_sources, monkeypatch):
-    monkeypatch.setattr("core.settings.settings.limit_flashcards_per_day", 1)
-    _student(test_db)
-    as_user("user_a")
-    with _model_says(FLASHCARD_REPLY):
-        assert client.post("/api/v1/flashcards/generate", json={"genre": "Chemistry"}).status_code == 200
-        second = client.post("/api/v1/flashcards/generate", json={"genre": "Chemistry"})
-    assert second.status_code == 429
-    assert "resets at midnight" in second.json()["detail"]
-
-
 def test_chat_message_counts(test_db, as_user):
     from apps.chat.service import chat_service
     _student(test_db)
@@ -63,15 +52,3 @@ def test_chat_message_counts(test_db, as_user):
         r = client.post(f"/api/v1/chat/sessions/{session['id']}/messages", json={"content": "pH?"})
     assert r.status_code in (200, 201)
     assert usage.used_today("user_a", "chat") == 1
-
-
-def test_usage_today_endpoint(test_db, as_user):
-    _student(test_db)
-    as_user("user_a")
-    usage.record("user_a", "chat", mode="cli", counted=True)
-    data = client.get("/api/v1/usage/today").json()
-    assert data["chat"] == {"used": 1, "limit": 50}
-    assert set(data) == {"unlimited", "chat", "flashcards", "quizzes", "notebook", "mail", "mail_check", "upload"}
-    assert data["unlimited"] is False
-    as_user("user_a", role="admin")
-    assert client.get("/api/v1/usage/today").json()["unlimited"] is True

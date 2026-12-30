@@ -97,15 +97,6 @@ def test_only_usable_answers_are_stored_and_counted(nb):
     assert _used() == 1
 
 
-def test_daily_limit_is_separate_from_chat(nb, monkeypatch):
-    assert usage.limit_for("notebook") == 30
-    monkeypatch.setattr("core.settings.settings.limit_notebook_per_day", 1)
-    assert _start(nb).status_code == 200
-    refused = _start(nb)
-    assert refused.status_code == 429 and "notebook AI requests" in refused.json()["detail"]
-    usage.check_allowed("user_a", "chat")
-
-
 def test_bad_requests_cost_nothing(nb, monkeypatch):
     assert _start(nb, "rewrite", selected=" ").status_code == 400
     assert _start(nb, "ask").status_code == 400

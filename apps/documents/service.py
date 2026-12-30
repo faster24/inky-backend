@@ -244,9 +244,6 @@ class DocumentService:
             workspace_id=data.get("workspace_id"),
         )
     
-    def count_user_documents(self, user_id: str) -> int:
-        return self.db.metadata.count_documents({"user_id": user_id})
-
     async def get_user_documents(self, user_id: str, workspace_id: str) -> List[DocumentMetadata]:
         cursor = self.db.metadata.find({"user_id": user_id, "workspace_id": workspace_id}).sort("created_at", -1)
         documents = []

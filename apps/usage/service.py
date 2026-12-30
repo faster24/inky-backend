@@ -1,7 +1,7 @@
 """Per-user AI and upload usage, the global spend total and the AI pause switch.
 
 Every provider call is recorded with its cost, so the spend cap sees real spend. Only calls that gave
-the student a usable result are marked `counted` and use up their daily limit.
+the student a usable result are marked `counted`, which is what the Admin page adds up.
 """
 from datetime import datetime, timezone
 from typing import Optional
@@ -10,8 +10,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from bson import ObjectId
 
 from core.mongo import get_database
-
-TASKS = ("chat", "flashcards", "quizzes", "notebook", "mail", "mail_check", "upload")
 
 
 def _usage():
@@ -47,7 +45,7 @@ def user_timezone(user_id: str) -> Optional[str]:
 
 
 def remember_timezone(user_id: str, tz: Optional[str]) -> None:
-    # Set once and never overwritten, so changing timezone can't buy a second day's allowance
+    # Set once and never overwritten, so a student's days (streak, due cards) don't shift while travelling
     if user_id and _zone(tz):
         get_database()["users"].update_one({"uid": user_id, "timezone": None}, {"$set": {"timezone": tz}})
 
@@ -92,33 +90,14 @@ def set_paused(paused: bool) -> None:
     get_database()["ai_settings"].update_one({"_id": "global"}, {"$set": {"paused": paused}}, upsert=True)
 
 
-def limit_for(task: str) -> int:
-    from core.settings import settings
-    return {"chat": settings.limit_chat_per_day, "flashcards": settings.limit_flashcards_per_day,
-            "quizzes": settings.limit_quizzes_per_day, "notebook": settings.limit_notebook_per_day,
-            "mail": settings.limit_mail_per_day, "mail_check": settings.limit_mail_check_per_day,
-            "upload": settings.max_uploads_per_day}[task]
-
-
-_TASK_NOUNS = {"chat": "tutor messages", "flashcards": "flashcard sets", "quizzes": "quizzes",
-               "notebook": "notebook AI requests",
-               "mail": "mail requests", "mail_check": "mail checks", "upload": "uploads"}
-
-
-def check_allowed(user_id: str, task: str, now: Optional[datetime] = None) -> None:
-    """Raise LLMError if this user may not run `task` now. Pause and cap apply to everyone; limits skip admins."""
+def check_allowed(user_id: str, now: Optional[datetime] = None) -> None:
+    """Raise LLMError if this user may not use AI now. The pause and the spend cap apply to everyone, admins too."""
     from fastapi import status
     from apps.chat.llm import LLMError  # local import: llm.py imports this module
     from core.settings import settings
 
-    user = get_database()["users"].find_one({"uid": user_id}, {"disabled": 1, "role": 1}) or {}
+    user = get_database()["users"].find_one({"uid": user_id}, {"disabled": 1}) or {}
     if user.get("disabled"):
         raise LLMError("This account has been disabled.", status.HTTP_503_SERVICE_UNAVAILABLE)
-    if task != "upload" and (is_paused() or spend_today_utc(now) >= settings.ai_daily_spend_cap_usd):
+    if is_paused() or spend_today_utc(now) >= settings.ai_daily_spend_cap_usd:
         raise LLMError("AI features are paused right now. Please try again later.")
-    if user.get("role") == "admin":
-        return
-    limit = limit_for(task)
-    if used_today(user_id, task, now) >= limit:
-        raise LLMError(f"You've used all {limit} {_TASK_NOUNS[task]} for today. Your limit resets at midnight.",
-                       status.HTTP_429_TOO_MANY_REQUESTS)

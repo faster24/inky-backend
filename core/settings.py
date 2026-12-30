@@ -61,13 +61,6 @@ class Settings(BaseSettings):
 
     # Pauses AI for everyone once today's (UTC) spend reaches it
     ai_daily_spend_cap_usd: float = 5.0
-    limit_chat_per_day: int = 50
-    limit_flashcards_per_day: int = 5
-    limit_quizzes_per_day: int = 5
-    limit_notebook_per_day: int = 30
-    limit_mail_per_day: int = 20
-    # AI calls that look for events in new mail; each reads up to 15 mails
-    limit_mail_check_per_day: int = 20
 
     # Gmail connection. Left empty, the Integrations page shows Gmail as not available
     google_client_id: str = ""
@@ -77,8 +70,6 @@ class Settings(BaseSettings):
     integrations_key: str = ""
 
     max_file_size_mb: int = 20
-    max_documents_per_user: int = 50
-    max_uploads_per_day: int = 10
     allowed_file_types_str: str = "pdf,txt,md"
 
     model_config = ConfigDict(

@@ -46,20 +46,6 @@ async def test_oversized_file_stops_reading_past_the_limit(monkeypatch):
     assert len(reads) == 2  # stopped right after passing 1 MB, not at the end of the stream
 
 
-def test_document_cap_returns_409(uploads, monkeypatch):
-    monkeypatch.setattr("core.settings.settings.max_documents_per_user", 1)
-    uploads["metadata"].insert_one({"id": "d1", "user_id": "s1"})
-    r = _upload()
-    assert r.status_code == 409 and "up to 1 documents" in r.json()["detail"]
-
-
-def test_daily_upload_limit_returns_429(uploads, monkeypatch):
-    monkeypatch.setattr("core.settings.settings.max_uploads_per_day", 1)
-    usage.record("s1", "upload", mode="upload", counted=True)
-    r = _upload()
-    assert r.status_code == 429 and "uploads" in r.json()["detail"]
-
-
 def test_successful_upload_is_counted(uploads):
     _upload()
     assert usage.used_today("s1", "upload") == 1

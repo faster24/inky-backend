@@ -212,7 +212,7 @@ def _entry(f: dict) -> str:
     return "\n".join([*lines, f"From: {f['sender']}", f"Mail subject: {f['subject']}", f"The mail says: \"{f['quote']}\""])
 
 
-async def save_to_knowledge_base(user_id: str, finding_id: str, workspace_id: str, role: Optional[str]) -> None:
+async def save_to_knowledge_base(user_id: str, finding_id: str, workspace_id: str) -> None:
     """Add it to this workspace's one "Important mail" document, which is written again with the new entry."""
     from apps.documents.routes import index_pages
     documents = _documents()
@@ -222,8 +222,6 @@ async def save_to_knowledge_base(user_id: str, finding_id: str, workspace_id: st
     if finding["doc_id"] in existing:
         raise IntegrationError("This is already in your knowledge base.", status.HTTP_409_CONFLICT)
     old = {doc for doc, ws in existing.items() if ws == workspace_id}
-    if not old and role != "admin" and documents.count_user_documents(user_id) >= settings.max_documents_per_user:
-        raise IntegrationError(f"You can keep up to {settings.max_documents_per_user} documents. Delete one to save this.", status.HTTP_409_CONFLICT)
 
     entries = sorted([f for f in every if f["doc_id"] in old] + [finding], key=lambda f: (f["day"], f["start"] or ""))
     text = "# Important mail\n\n" + "\n\n".join(_entry(f) for f in entries)

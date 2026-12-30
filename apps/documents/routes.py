@@ -22,7 +22,6 @@ from apps.workspaces.deps import current_workspace
 from core.middleware import verify_token
 from core.auth_dependencies import require_admin
 from core.settings import settings
-from apps.chat.llm import LLMError
 from apps.usage import service as usage
 import logging
 
@@ -58,19 +57,6 @@ async def read_limited(file: UploadFile) -> bytes:
     return b"".join(parts)
 
 
-def check_upload_allowed(user_id: str, role: Optional[str]) -> None:
-    """Disabled accounts, the stored-documents cap and the daily upload limit (admins skip the limits)."""
-    try:
-        usage.check_allowed(user_id, "upload")
-    except LLMError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message)
-    if role != "admin" and document_service.count_user_documents(user_id) >= settings.max_documents_per_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"You can keep up to {settings.max_documents_per_user} documents. Delete one to upload another.",
-        )
-
-
 def _chunking_for(user_data: dict, chunk_size: int, chunk_overlap: int) -> Optional[ChunkingConfig]:
     # Only admins may tune chunking; tiny chunks from anyone else would mean a flood of embeddings
     if user_data.get("role") != "admin":
@@ -97,7 +83,6 @@ async def process_document(
     user_id: str,
     file: UploadFile,
     config: Optional[ChunkingConfig] = None,
-    role: Optional[str] = None,
     *,
     workspace_id: str,
 ) -> DocumentResponse:
@@ -107,7 +92,6 @@ async def process_document(
             detail="Filename is required"
         )
 
-    check_upload_allowed(user_id, role)
     file_content = await read_limited(file)
     file_size = len(file_content)
 
@@ -204,7 +188,7 @@ async def upload_document(
     user_data: dict = Depends(current_workspace)
 ):
     user_id = user_data["uid"]
-    return await process_document(user_id, file, _chunking_for(user_data, chunk_size, chunk_overlap), user_data.get("role"),
+    return await process_document(user_id, file, _chunking_for(user_data, chunk_size, chunk_overlap),
                                   workspace_id=user_data["workspace_id"])
 
 
@@ -228,7 +212,7 @@ async def upload_documents_batch(
     
     for file in files:
         try:
-            result = await process_document(user_id, file, config, user_data.get("role"),
+            result = await process_document(user_id, file, config,
                                             workspace_id=user_data["workspace_id"])
             successful.append(result)
         except HTTPException as e:
