@@ -1,37 +1,20 @@
+"""Whose data Inky opens. There is no sign-in: the server only answers this computer (core/middleware.py)."""
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import datetime, timezone
+from typing import List, Optional
 
-import jwt
-from fastapi import status
 from pymongo import ASCENDING, ReturnDocument
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
 
-from apps.users.schemas import UserCreate, UserLogin
 from core.mongo import get_database
-from core.roles import Role
-from core.security import (
-    REFRESH_TOKEN_TYPE,
-    create_access_token,
-    create_refresh_token,
-    decode_token,
-    generate_reset_code,
-    hash_password,
-    hash_reset_code,
-    verify_password,
-)
-from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
 
-class AuthError(Exception):
-    def __init__(self, message: str, status_code: int = status.HTTP_400_BAD_REQUEST):
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class PickAccount(Exception):
+    """The database holds several accounts, from when Inky had sign-in, and none is picked yet."""
 
 
 class AuthService:
@@ -39,150 +22,59 @@ class AuthService:
     def users(self) -> Collection:
         return get_database()["users"]
 
+    @property
+    def _settings(self) -> Collection:
+        return get_database()["app_settings"]
+
     def ensure_indexes(self):
         self.users.create_index([("email", ASCENDING)], unique=True)
         self.users.create_index([("uid", ASCENDING)], unique=True)
-        self.users.create_index([("password_reset.code_hash", ASCENDING)], sparse=True)
 
-    def issue_tokens(self, user: dict) -> dict:
-        token_version = user.get("token_version", 0)
-        access_token = create_access_token(user["uid"], token_version)
-        return {
-            # id_token mirrors access_token so the frontend contract stays unchanged
-            "id_token": access_token,
-            "access_token": access_token,
-            "refresh_token": create_refresh_token(user["uid"], token_version),
-            "expires_in": settings.jwt_access_token_expire_minutes * 60,
-            "token_type": "Bearer",
-        }
+    def current_user(self) -> dict:
+        """The picked account, else the only one, else a new one."""
+        picked = self._settings.find_one({"_id": "account"})
+        user = picked and self.users.find_one({"uid": picked["uid"]})
+        if user:
+            return user
+        users = list(self.users.find().limit(2))
+        if len(users) > 1:
+            raise PickAccount()
+        return users[0] if users else self._create()
 
-    async def register_user(self, user_data: UserCreate) -> dict:
-        email = user_data.email.lower()
-        if self.users.find_one({"email": email}):
-            raise AuthError("An account with this email already exists.")
-
-        now = datetime.now(timezone.utc)
-        user = {
-            "uid": uuid.uuid4().hex,
-            "email": email,
-            "password_hash": hash_password(user_data.password),
-            "display_name": user_data.display_name,
-            "photo_url": None,
-            "email_verified": False,
-            "role": Role.STUDENT.value,
-            "token_version": 0,
-            "disabled": False,
-            "created_at": now,
-            "last_sign_in_at": now,
-        }
-
+    def _create(self) -> dict:
+        # The first page load sends several requests at once. The unique email index lets only one of them
+        # create the account, since all of them would have no email
+        new = {"uid": uuid.uuid4().hex, "display_name": None, "created_at": datetime.now(timezone.utc)}
         try:
-            self.users.insert_one(user)
+            return self.users.find_one_and_update({"email": None}, {"$setOnInsert": new}, upsert=True,
+                                                  return_document=ReturnDocument.AFTER)
         except DuplicateKeyError:
-            raise AuthError("An account with this email already exists.")
+            return self.users.find_one({"email": None})
 
-        logger.info(f"User registered successfully: {email}")
-        return user
+    def accounts(self) -> List[dict]:
+        """Every account with what's in it, so the person can tell which one is theirs. Fullest first."""
+        def count(collection: str, uid: str) -> int:
+            return get_database()[collection].count_documents({"user_id": uid})
 
-    async def login_user(self, user_data: UserLogin) -> dict:
-        email = user_data.email.lower()
-        user = self.users.find_one({"email": email})
+        found = [{"uid": u["uid"], "display_name": u.get("display_name"), "email": u.get("email"),
+                  "pages": count("notebook_pages", u["uid"]), "files": count("documents", u["uid"]),
+                  "chats": count("chat_sessions", u["uid"])} for u in self.users.find()]
+        return sorted(found, key=lambda a: a["pages"] + a["files"] + a["chats"], reverse=True)
 
-        if not user or not verify_password(user_data.password, user["password_hash"]):
-            logger.warning(f"Login failed for {email}")
-            raise AuthError("Invalid email or password.", status.HTTP_401_UNAUTHORIZED)
-
-        if user.get("disabled"):
-            raise AuthError("This account has been disabled.", status.HTTP_401_UNAUTHORIZED)
-
-        user = self.users.find_one_and_update(
-            {"uid": user["uid"]},
-            {"$set": {"last_sign_in_at": datetime.now(timezone.utc)}},
-            return_document=ReturnDocument.AFTER,
-        )
-        logger.info(f"User logged in successfully: {email}")
-        return user
-
-    async def refresh_tokens(self, refresh_token: str) -> dict:
-        try:
-            payload = decode_token(refresh_token, REFRESH_TOKEN_TYPE)
-        except jwt.ExpiredSignatureError:
-            raise AuthError("Refresh token has expired.", status.HTTP_401_UNAUTHORIZED)
-        except jwt.InvalidTokenError:
-            raise AuthError("Invalid refresh token.", status.HTTP_401_UNAUTHORIZED)
-
-        user = await self.get_user_by_uid(payload["sub"])
-        if not user or user.get("disabled") or user.get("token_version", 0) != payload.get("ver"):
-            raise AuthError("Refresh token has been revoked.", status.HTTP_401_UNAUTHORIZED)
-
-        logger.info("Token refreshed successfully")
-        return self.issue_tokens(user)
-
-    async def logout_user(self, uid: str):
-        # Bumping token_version invalidates every access and refresh token issued so far
-        self.users.update_one({"uid": uid}, {"$inc": {"token_version": 1}})
-        logger.info(f"User logged out successfully: {uid}")
+    def pick(self, uid: str) -> bool:
+        if not self.users.find_one({"uid": uid}):
+            return False
+        self._settings.update_one({"_id": "account"}, {"$set": {"uid": uid}}, upsert=True)
         return True
 
-    async def send_password_reset(self, email: str):
-        email = email.lower()
-        user = self.users.find_one({"email": email})
-        if not user:
-            # Same response either way so account existence is not revealed
-            logger.info(f"Password reset requested for unknown email: {email}")
-            return True
+    def unpick(self) -> None:
+        self._settings.delete_one({"_id": "account"})
 
-        code = generate_reset_code()
-        expires_at = datetime.now(timezone.utc) + timedelta(
-            minutes=settings.password_reset_expire_minutes
-        )
-        self.users.update_one(
-            {"uid": user["uid"]},
-            {"$set": {"password_reset": {"code_hash": hash_reset_code(code), "expires_at": expires_at}}},
-        )
-
-        # No email delivery yet: the code is only written to the server log
-        logger.warning(f"Password reset code for {email} (expires {expires_at.isoformat()}): {code}")
-        return True
-
-    async def confirm_password_reset(self, oob_code: str, new_password: str):
-        result = self.users.update_one(
-            {
-                "password_reset.code_hash": hash_reset_code(oob_code),
-                "password_reset.expires_at": {"$gt": datetime.now(timezone.utc)},
-            },
-            {
-                "$set": {"password_hash": hash_password(new_password)},
-                "$unset": {"password_reset": ""},
-                "$inc": {"token_version": 1},
-            },
-        )
-        if result.matched_count == 0:
-            raise AuthError("Invalid or expired reset code.")
-
-        logger.info("Password reset confirmed successfully")
-        return True
-
-    async def get_user_by_uid(self, uid: str) -> Optional[dict]:
-        return self.users.find_one({"uid": uid})
-
-    async def update_profile(self, uid: str, fields: dict) -> Optional[dict]:
+    def update_profile(self, uid: str, fields: dict) -> Optional[dict]:
         # Only fields the client sent are changed, so saving one setting never clears another
         if not fields:
             return self.users.find_one({"uid": uid})
-        return self.users.find_one_and_update(
-            {"uid": uid},
-            {"$set": fields},
-            return_document=ReturnDocument.AFTER,
-        )
-
-    async def set_user_role(self, uid: str, role: str):
-        result = self.users.update_one({"uid": uid}, {"$set": {"role": role}})
-        if result.matched_count == 0:
-            raise AuthError("User not found.", status.HTTP_404_NOT_FOUND)
-
-        logger.info(f"Role set for user {uid}: {role}")
-        return True
+        return self.users.find_one_and_update({"uid": uid}, {"$set": fields}, return_document=ReturnDocument.AFTER)
 
 
 auth_service = AuthService()

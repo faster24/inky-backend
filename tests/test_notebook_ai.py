@@ -22,7 +22,7 @@ BUNDLE = SourceBundle(prompt_text="[S1] notes one\n\n[S2] notes two", citations=
 def nb(test_db, as_user):
     workspaces.ensure_indexes()
     threads.ensure_indexes()
-    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "role": "student"})
+    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com"})
     as_user("user_a")
     ws = workspaces.create("user_a", "Biology", "PREFERS-SHORT")["id"]
     page = client.post(f"{N}/pages", json={"title": "Cells"}, headers={"X-Workspace-Id": ws}).json()["id"]

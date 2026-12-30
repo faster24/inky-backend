@@ -18,7 +18,7 @@ def _model_says(text):
 
 
 def _student(db, uid="user_a"):
-    db["users"].insert_one({"uid": uid, "email": f"{uid}@x.com", "role": "student", "token_version": 0})
+    db["users"].insert_one({"uid": uid, "email": f"{uid}@x.com"})
 
 
 QUIZ_BODY = {"topic": "Acids", "difficulty": "easy", "num_questions": 3, "tz": "Asia/Yangon"}

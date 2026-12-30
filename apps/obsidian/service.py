@@ -95,10 +95,8 @@ def connect(code: str, vault: str, folder: str) -> dict:
 
 
 def by_key(key: str) -> dict:
-    """The link a key belongs to, or None. A blocked student's key stops working too."""
-    link = _links().find_one({"key_hash": _hash(key)}) if key.startswith(KEY_PREFIX) else None
-    user = link and get_database()["users"].find_one({"uid": link["user_id"]}, {"disabled": 1})
-    return link if user and not user.get("disabled") else None
+    """The link a key belongs to, or None."""
+    return _links().find_one({"key_hash": _hash(key)}) if key.startswith(KEY_PREFIX) else None
 
 
 def _owned(user_id: str, link_id: str) -> dict:

@@ -1,7 +1,7 @@
-"""Per-user AI and upload usage, the global spend total and the AI pause switch.
+"""AI and upload usage, and the spend cap for LLM_MODE=api.
 
 Every provider call is recorded with its cost, so the spend cap sees real spend. Only calls that gave
-the student a usable result are marked `counted`, which is what the Admin page adds up.
+the student a usable result are marked `counted`.
 """
 from datetime import datetime, timezone
 from typing import Optional
@@ -81,24 +81,12 @@ def spend_today_utc(now: Optional[datetime] = None) -> float:
     return rows[0]["total"] if rows else 0.0
 
 
-def is_paused() -> bool:
-    doc = get_database()["ai_settings"].find_one({"_id": "global"})
-    return bool((doc or {}).get("paused"))
-
-
-def set_paused(paused: bool) -> None:
-    get_database()["ai_settings"].update_one({"_id": "global"}, {"$set": {"paused": paused}}, upsert=True)
-
-
-def check_allowed(user_id: str, *, own_key: bool = False, now: Optional[datetime] = None) -> None:
-    """Raise LLMError if this user may not use AI now. The pause stops everyone, admins too; the spend cap
-    protects the server's money, so it doesn't stop calls on a user's own key."""
+def check_spend_cap(now: Optional[datetime] = None) -> None:
+    """Raise LLMError once today's bill for LLM_MODE=api reaches the cap. CLIs and a key from Settings aren't billed here."""
     from fastapi import status
     from apps.chat.llm import LLMError  # local import: llm.py imports this module
     from core.settings import settings
 
-    user = get_database()["users"].find_one({"uid": user_id}, {"disabled": 1}) or {}
-    if user.get("disabled"):
-        raise LLMError("This account has been disabled.", status.HTTP_503_SERVICE_UNAVAILABLE)
-    if is_paused() or (not own_key and spend_today_utc(now) >= settings.ai_daily_spend_cap_usd):
-        raise LLMError("AI features are paused right now. Please try again later.")
+    if spend_today_utc(now) >= settings.ai_daily_spend_cap_usd:
+        raise LLMError("AI has reached today's spending limit (AI_DAILY_SPEND_CAP_USD). It starts again at midnight UTC, "
+                       "or you can pick another AI in Settings.", status.HTTP_429_TOO_MANY_REQUESTS)

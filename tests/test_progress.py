@@ -95,10 +95,6 @@ def test_a_failed_record_never_loses_the_attempt(db):
     assert db["quiz_attempts"].count_documents({}) == 1
 
 
-def test_progress_requires_auth():
-    assert client.get("/api/v1/progress/today").status_code == 401
-
-
 def test_old_records_are_copied_once_and_keep_the_streak(db):
     from scripts.migrate_study_events import main
     now = datetime.now(timezone.utc)

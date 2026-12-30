@@ -14,8 +14,8 @@ client = TestClient(app)
 
 @pytest.fixture
 def uploads(test_db, as_user):
-    """A student whose uploads skip text extraction and embedding, with documents stored in test_db."""
-    test_db["users"].insert_one({"uid": "s1", "email": "s1@x.com", "role": "student"})
+    """Someone whose uploads skip text extraction and embedding, with documents stored in test_db."""
+    test_db["users"].insert_one({"uid": "s1", "email": "s1@x.com"})
     as_user("s1")
     with patch.object(document_service, "db", test_db), \
          patch("apps.documents.routes.extract_text", lambda content, t: "some notes"), \
@@ -49,23 +49,3 @@ async def test_oversized_file_stops_reading_past_the_limit(monkeypatch):
 def test_successful_upload_is_counted(uploads):
     _upload()
     assert usage.used_today("s1", "upload") == 1
-
-
-def test_chunking_params_only_for_admins(uploads, as_user):
-    seen = []
-    with patch.object(document_service, "create_document_metadata",
-                      AsyncMock(side_effect=lambda **k: seen.append(k) or (_ for _ in ()).throw(RuntimeError("stop")))):
-        with pytest.raises(RuntimeError):
-            _upload(chunk_size=50, chunk_overlap=0)
-        as_user("s1", role="admin")
-        with pytest.raises(RuntimeError):
-            _upload(chunk_size=50, chunk_overlap=0)
-    from core.settings import settings
-    assert seen[0]["chunk_size"] == settings.chunk_size
-    assert seen[1]["chunk_size"] == 50
-
-
-def test_question_bank_upload_is_admin_only(as_user):
-    as_user("s1", role="student")
-    files = {"file": ("q.json", io.BytesIO(b"[]"), "application/json")}
-    assert client.post("/api/v1/documents/questions/upload", files=files).status_code == 403

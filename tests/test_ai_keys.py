@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from apps.ai_keys import service as ai_keys
 from apps.chat import llm
 from apps.chat.llm import LLMError
-from apps.usage import service as usage
 from core.settings import settings
 from manage import app
 
@@ -88,15 +87,10 @@ def test_a_key_that_fails_its_check_is_not_saved(ai):
 
 
 @pytest.mark.asyncio
-async def test_own_key_works_past_the_spend_cap_but_not_past_the_pause(ai, monkeypatch):
+async def test_own_key_works_past_the_spend_cap(ai, monkeypatch):
     client.put(K, json=MINE)
     monkeypatch.setattr(settings, "ai_daily_spend_cap_usd", 0.0)
     assert await _ask() == "from my key"
-    with pytest.raises(LLMError, match="paused"):
-        await _ask("user_b")
-    usage.set_paused(True)
-    with pytest.raises(LLMError, match="paused"):
-        await _ask()
 
 
 @pytest.mark.asyncio

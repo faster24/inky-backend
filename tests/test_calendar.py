@@ -17,7 +17,7 @@ MON_WED = {"freq": "weekly", "weekdays": [0, 2]}
 def cal(test_db, as_user):
     service.ensure_indexes()
     workspaces.ensure_indexes()
-    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "role": "student", "timezone": "Asia/Yangon"})
+    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "timezone": "Asia/Yangon"})
     as_user("user_a")
     ids = {c["name"]: c["id"] for c in client.get(f"{C}/calendars").json()["calendars"]}
     return {"db": test_db, "ids": ids, "as_user": as_user}

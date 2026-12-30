@@ -22,7 +22,7 @@ CARDS = json.dumps({"cards": [{"question": f"OLD-CARD-{i}", "answer": "OLD-ANSWE
 @pytest.fixture
 def study(test_db, as_user):
     workspaces.ensure_indexes()
-    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "role": "student"})
+    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com"})
     as_user("user_a")
     ws = workspaces.create("user_a", "Biology")["id"]
     with patch("apps.retrieval.service.retrieval_service.gather_sources", AsyncMock(return_value=SourceBundle("SOURCES"))) as gather, \

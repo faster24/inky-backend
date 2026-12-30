@@ -63,7 +63,7 @@ class FakeBox:
 def m(test_db, as_user):
     for service in (workspaces, integrations, findings, assistant, usage):
         service.ensure_indexes()
-    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com", "role": "student"})
+    test_db["users"].insert_one({"uid": "user_a", "email": "a@x.com"})
     connect(test_db, "user_a")
     as_user("user_a")
     box = FakeBox()

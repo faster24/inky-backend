@@ -236,7 +236,7 @@ def chat_db(test_db):
 @pytest.fixture
 def as_user():
     def login(uid):
-        app.dependency_overrides[verify_token] = lambda: {"uid": uid, "role": "student"}
+        app.dependency_overrides[verify_token] = lambda: {"uid": uid}
     yield login
     app.dependency_overrides = {}
 
@@ -248,11 +248,6 @@ def fake_llm():
          patch("apps.chat.service.llm_client.complete", new_callable=AsyncMock) as complete:
         complete.return_value = LLMReply(content="The pH is 7.")
         yield complete
-
-
-def test_session_endpoints_require_auth(chat_db):
-    assert client.post("/api/v1/chat/sessions").status_code == 401
-    assert client.get("/api/v1/chat/sessions/x/messages").status_code == 401
 
 
 def test_create_session_without_body(chat_db, as_user):

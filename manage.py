@@ -18,7 +18,6 @@ from apps.quizzes.service import quiz_service
 from apps.progress.routes import router as progress_router
 from apps.progress import service as progress_service
 from apps.usage import service as usage_service
-from apps.admin.routes import router as admin_router
 from apps.ai_keys.routes import router as ai_keys_router
 from apps.ai_keys import service as ai_key_service
 from apps.plans.routes import router as plans_router
@@ -59,8 +58,6 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting application...")
-    if not settings.jwt_secret_key:
-        raise RuntimeError("JWT_SECRET_KEY is not set. Add it to your .env file.")
     validate_api_config()
 
     try:
@@ -106,7 +103,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Inky API with JWT Authentication",
+    description="Inky API. For one person, on this computer only: there is no sign-in",
     lifespan=lifespan,
 )
 
@@ -118,7 +115,6 @@ app.include_router(chat_router)
 app.include_router(flashcards_router)
 app.include_router(quizzes_router)
 app.include_router(progress_router)
-app.include_router(admin_router)
 app.include_router(ai_keys_router)
 app.include_router(plans_router)
 app.include_router(notebook_router)
@@ -162,7 +158,7 @@ if __name__ == "__main__":
 
     uvicorn.run(
         "manage:app",
-        host=settings.host,
+        host="127.0.0.1",  # never 0.0.0.0: there is no sign-in
         port=settings.port,
         reload=settings.debug,
     )

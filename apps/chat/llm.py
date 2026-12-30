@@ -124,7 +124,7 @@ class _BilledError(Exception):
 
 
 class _GatedClient:
-    """Every AI call goes through here: check AI isn't paused, call the user's own model or the server's, record usage and cost."""
+    """Every AI call goes through here: call the user's own model or the server's, record usage and cost."""
     mode = ""
 
     async def _call(self, messages: List[dict], task: str, timeout: float) -> Tuple[str, dict]:
@@ -136,7 +136,8 @@ class _GatedClient:
             own = ai_keys.for_user(user_id)
         except ai_keys.KeyUnreadable:
             raise LLMError("Your saved AI key can't be read any more. Add it again in Settings.", status.HTTP_400_BAD_REQUEST)
-        usage.check_allowed(user_id, own_key=own is not None)
+        if not own and self.mode == "api":
+            usage.check_spend_cap()
         timeout, mode = timeout or settings.llm_timeout_seconds, "own_key" if own else self.mode
         try:
             content, meta = await (call_with_own_key(own, messages, timeout) if own else self._call(messages, task, timeout))

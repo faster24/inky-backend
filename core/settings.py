@@ -12,17 +12,10 @@ class Settings(BaseSettings):
     debug: bool = True
     environment: str = "development"
 
-    host: str = "0.0.0.0"
+    # No host setting: without sign-in, anyone who can reach the server can read everything in it
     port: int = 8000
 
-    jwt_secret_key: str = ""
-    jwt_algorithm: str = "HS256"
-    jwt_access_token_expire_minutes: int = 30
-    jwt_refresh_token_expire_days: int = 7
-    password_reset_expire_minutes: int = 30
-    # False: nobody can register; scripts/create_admin.py still makes accounts
-    allow_signups: bool = True
-
+    # Addresses the frontend is opened at. Any other website is refused
     allowed_origins_str: str = "http://localhost:3000,http://localhost:8000,http://localhost:5173"
 
     database_url: str = ""
@@ -61,14 +54,14 @@ class Settings(BaseSettings):
     # {"<model>": {"input_per_mtok": 1.0, "output_per_mtok": 5.0}}
     llm_price_overrides_json: str = ""
 
-    # Pauses AI for everyone once today's (UTC) spend reaches it
+    # LLM_MODE=api stops answering once today's (UTC) spend reaches it
     ai_daily_spend_cap_usd: float = 5.0
 
     # Gmail connection. Left empty, the Integrations page shows Gmail as not available
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = ""
-    # Fernet key that encrypts stored Google tokens and users' own AI keys. Changing it makes everyone add them again
+    # Fernet key that encrypts stored Google tokens and AI keys saved in Settings. Changing it means adding them again
     integrations_key: str = ""
 
     max_file_size_mb: int = 20
