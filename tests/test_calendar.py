@@ -269,7 +269,7 @@ def test_layers_show_this_workspace_only(cal):
         # 18:00 UTC is already the next day in Yangon
         db["quiz_attempts"].insert_one({"user_id": "user_a", "quiz_id": f"q{tag}", "percentage": 80.0,
                                         "created_at": datetime.fromisoformat(day(-2)).replace(hour=18, tzinfo=timezone.utc)})
-        db["xp_events"].insert_one({"user_id": "user_a", "type": "review", "ref": tag, "day": day(-1), "meta": {"card_id": f"{tag}0"}})
+        db["study_events"].insert_one({"user_id": "user_a", "type": "review", "ref": f"{tag}0", "day": day(-1)})
     r = client.get(f"{C}/layers", params={"from": day(-10), "to": day(10)}, headers={"X-Workspace-Id": ws})
     assert r.json() == {
         "homework": [], "tasks": [], "exams": [{"day": day(5), "name": "Exam a"}], "due": [{"day": today, "count": 3}, {"day": day(3), "count": 1}],

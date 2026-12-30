@@ -16,7 +16,7 @@ from apps.flashcards.service import flashcard_service
 from apps.quizzes.routes import router as quizzes_router
 from apps.quizzes.service import quiz_service
 from apps.progress.routes import router as progress_router
-from apps.progress.service import progress_service
+from apps.progress import service as progress_service
 from apps.usage import service as usage_service
 from apps.invites import service as invite_service
 from apps.usage.routes import router as usage_router
@@ -42,6 +42,8 @@ from apps.integrations.routes import router as integrations_router
 from apps.integrations import service as integration_service
 from apps.obsidian.routes import router as obsidian_router
 from apps.obsidian import service as obsidian_service
+from apps.personas.routes import router as personas_router
+from apps.personas import service as persona_service
 from apps.workspaces.routes import router as workspaces_router
 from apps.workspaces import service as workspace_service
 import logging
@@ -81,6 +83,7 @@ async def lifespan(app: FastAPI):
         mail_assistant.ensure_indexes()
         obsidian_service.ensure_indexes()
         workspace_service.ensure_indexes()
+        persona_service.ensure_indexes()
     except Exception as e:
         logger.error(f"Failed to create database indexes: {e}")
 
@@ -128,6 +131,7 @@ app.include_router(tasks_router)
 app.include_router(mail_router)
 app.include_router(obsidian_router)
 app.include_router(workspaces_router)
+app.include_router(personas_router)
 
 
 @app.get("/")

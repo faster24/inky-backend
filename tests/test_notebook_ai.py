@@ -56,7 +56,6 @@ def test_untrusted_text_never_reaches_the_system_prompt(nb):
         system = " ".join(m["content"] for m in call.args[0] if m["role"] == "system")
         for secret in ("SELECTED", "NEARBY", "FOCUS", "LANG-X", "MESSAGE", "FAVORITE", "PREFERS", "notes one"):
             assert secret not in system
-        assert "Elder" not in system
     first = nb["call"].call_args_list[0].args[0]
     assert [m["content"] for m in first if m["role"] == "context"] == ["SELECTED-TEXT", "FOCUS-TEXT", "NEARBY-TEXT"]
     assert {"role": "preferences", "content": "PREFERS-SHORT"} in first

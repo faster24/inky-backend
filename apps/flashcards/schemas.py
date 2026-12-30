@@ -79,7 +79,7 @@ class FlashcardGenerateRequest(BaseModel):
     text: str = Field(default="", max_length=8000)
     # Where the cards go; General if none is named
     deck_id: Optional[str] = Field(default=None, max_length=64)
-    # Browser IANA timezone, so daily missions and streaks follow the learner's calendar day
+    # Browser IANA timezone, so daily goals and streaks follow the student's calendar day
     tz: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -104,7 +104,7 @@ class FlashcardListResponse(BaseModel):
 
 class FlashcardReviewRequest(BaseModel):
     result: Literal["know", "again"]
-    # Browser IANA timezone, so daily missions and streaks follow the learner's calendar day
+    # Browser IANA timezone, so daily goals and streaks follow the student's calendar day
     tz: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -113,4 +113,3 @@ class FlashcardReviewResponse(BaseModel):
     result: str
     review_count: int
     due_day: str
-    progress: Optional[dict] = None

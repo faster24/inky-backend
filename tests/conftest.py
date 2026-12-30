@@ -46,7 +46,9 @@ def test_db():
         "apps.obsidian.sync.get_database",
         "apps.obsidian.search.get_database",
         "apps.workspaces.service.get_database",
+        "apps.personas.service.get_database",
         "scripts.migrate_workspaces.get_database",
+        "scripts.migrate_study_events.get_database",
     ]
     from apps.documents.service import document_service
     # document_service holds its own handles; point them here too so nothing reaches the dev database

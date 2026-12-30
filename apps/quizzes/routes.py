@@ -12,7 +12,7 @@ from apps.quizzes.schemas import (
     QuizGenerateRequest,
     QuizListResponse,
 )
-from apps.progress.service import progress_service
+from apps.progress import service as progress
 from apps.quizzes.service import QuizNotFound, quiz_service
 from apps.workspaces.deps import current_workspace
 from core.middleware import verify_token
@@ -30,7 +30,7 @@ async def _create(user_id: str, tz, making) -> QuizDetail:
     try:
         usage.remember_timezone(user_id, tz)
         quiz = await making
-        progress_service.record_manual(user_id, f"quiz:{quiz['id']}", quiz["topic"], tz)
+        progress.record(user_id, "made", f"quiz:{quiz['id']}", quiz["topic"], tz)
         return QuizDetail(**quiz)
     except QuizNotFound:
         raise _quiz_not_found()

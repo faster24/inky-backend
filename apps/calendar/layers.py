@@ -33,11 +33,12 @@ def between(user_id: str, workspace_id: str, low: str, high: str) -> dict:
         if low <= day <= high:
             taken.append({"day": day, "quiz_id": a["quiz_id"], "title": quizzes[a["quiz_id"]], "percentage": a["percentage"]})
 
-    events = list(db["xp_events"].find({"user_id": user_id, "type": "review", "day": {"$gte": low, "$lte": high}}, {"day": 1, "meta.card_id": 1}))
-    here = {c["card_id"] for c in db["flashcards"].find({**mine, "card_id": {"$in": [e["meta"]["card_id"] for e in events]}}, {"card_id": 1})}
+    # A review's `ref` is its card
+    events = list(db["study_events"].find({"user_id": user_id, "type": "review", "day": {"$gte": low, "$lte": high}}, {"day": 1, "ref": 1}))
+    here = {c["card_id"] for c in db["flashcards"].find({**mine, "card_id": {"$in": [e["ref"] for e in events]}}, {"card_id": 1})}
     reviewed = {}
     for e in events:
-        if e["meta"]["card_id"] in here:
+        if e["ref"] in here:
             reviewed[e["day"]] = reviewed.get(e["day"], 0) + 1
 
     return {

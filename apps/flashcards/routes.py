@@ -21,7 +21,7 @@ from apps.flashcards.schemas import (
     FlashcardReviewResponse,
 )
 from apps.flashcards.service import MAX_CARD_COUNT, FlashcardNotFound, flashcard_service
-from apps.progress.service import progress_service
+from apps.progress import service as progress
 from apps.workspaces.deps import current_workspace
 from core.middleware import verify_token
 
@@ -42,7 +42,7 @@ async def _create(user_id: str, tz, making) -> FlashcardGenerateResponse:
     try:
         usage.remember_timezone(user_id, tz)
         cards = await making
-        progress_service.record_manual(user_id, f"flashcards:{cards[0]['card_id']}", cards[0]["topic"] or cards[0]["genre"], tz)
+        progress.record(user_id, "made", f"flashcards:{cards[0]['card_id']}", cards[0]["topic"] or cards[0]["genre"], tz)
         return FlashcardGenerateResponse(cards=[Flashcard(**c) for c in cards])
     except FlashcardNotFound:
         raise _not_found()
@@ -130,7 +130,7 @@ async def list_flashcards(
     "/{card_id}/review",
     response_model=FlashcardReviewResponse,
     summary="Rate a flashcard",
-    description="Record a Know/Again self-rating after revealing the answer. Pays meditation Qi (capped per day).",
+    description="Record a Know/Again self-rating after revealing the answer, and schedule its next review.",
 )
 async def review_flashcard(card_id: str, payload: FlashcardReviewRequest, user_data: dict = Depends(verify_token)):
     try:

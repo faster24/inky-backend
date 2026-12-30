@@ -11,7 +11,7 @@ from pymongo.collection import Collection
 from apps.chat.llm import LLMError, llm_client, preferences
 from apps.flashcards.service import flashcard_service
 from apps.usage import service as usage
-from apps.progress.service import progress_service
+from apps.progress import service as progress
 from apps.retrieval.service import MATERIAL_QUERY_CHARS, SourceBundle, material, retrieval_service
 from apps.workspaces import service as workspaces
 from core.mongo import get_database
@@ -267,12 +267,7 @@ class QuizService:
             },
         )
 
-        try:
-            progress = progress_service.record_duel(user_id, quiz, attempt, tz)
-        except Exception as e:
-            # The attempt is already saved; a game-layer failure must not lose it
-            logger.error(f"Recording duel {attempt['attempt_id']} failed: {e}")
-            progress = None
+        progress.record(user_id, "quiz", attempt["attempt_id"], quiz.get("topic"), tz, percentage)
 
         return {
             "attempt_id": attempt["attempt_id"],
@@ -282,7 +277,6 @@ class QuizService:
             "percentage": percentage,
             "results": results,
             "created_at": attempt["created_at"],
-            "progress": progress,
         }
 
     async def delete_quiz(self, quiz_id: str, user_id: str):

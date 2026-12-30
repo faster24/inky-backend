@@ -56,6 +56,8 @@ class ChatMessageResponse(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
     sources: Optional[List[ChatSource]] = None
+    # Who wrote a reply, by the name it had then. Unset on the student's turns and on older replies
+    persona: Optional[str] = None
     created_at: datetime
 
 
