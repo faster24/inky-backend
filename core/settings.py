@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 30
     jwt_refresh_token_expire_days: int = 7
     password_reset_expire_minutes: int = 30
+    # False: nobody can register; scripts/create_admin.py still makes accounts
+    allow_signups: bool = True
 
     allowed_origins_str: str = "http://localhost:3000,http://localhost:8000,http://localhost:5173"
 

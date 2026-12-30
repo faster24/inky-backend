@@ -27,11 +27,6 @@ class UserCreate(BaseModel):
     )
 
 
-class RegisterRequest(UserCreate):
-    """Public sign-up: needs an invite code during the beta. Admin scripts use UserCreate directly."""
-    invite_code: str = Field(min_length=1, max_length=40)
-
-
 class UserLogin(BaseModel):
     email: EmailStr
     password: str

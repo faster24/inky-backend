@@ -1,11 +1,9 @@
-"""Beta admin: today's AI spend and pause switch, invite codes, and per-user usage with blocking."""
+"""Admin: today's AI spend and pause switch, and per-user usage with blocking."""
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from apps.invites import service as invites
 from apps.usage import service as usage
 from core.auth_dependencies import require_admin
 from core.mongo import get_database
@@ -16,12 +14,6 @@ router = APIRouter(prefix="/api/v1/admin", tags=["Admin"], dependencies=[Depends
 
 class PauseRequest(BaseModel):
     paused: bool
-
-
-class InviteCreateRequest(BaseModel):
-    code: Optional[str] = Field(default=None, max_length=40)
-    max_uses: int = Field(ge=1, le=10000)
-    expires_at: Optional[datetime] = None
 
 
 @router.get("/overview", summary="Today's AI spend, active users and pause state")
@@ -35,26 +27,6 @@ async def overview():
 async def pause(payload: PauseRequest):
     usage.set_paused(payload.paused)
     return {"paused": payload.paused}
-
-
-@router.get("/invites", summary="List invite codes")
-async def list_invites():
-    return {"invites": invites.list_all()}
-
-
-@router.post("/invites", status_code=status.HTTP_201_CREATED, summary="Create an invite code")
-async def create_invite(payload: InviteCreateRequest, admin: dict = Depends(require_admin)):
-    try:
-        return invites.create(payload.max_uses, admin["uid"], payload.code, payload.expires_at)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
-
-
-@router.post("/invites/{code}/disable", summary="Stop new sign-ups with a code")
-async def disable_invite(code: str):
-    if not invites.disable(code):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invite code not found")
-    return {"code": invites.normalize(code), "disabled": True}
 
 
 @router.get("/users", summary="Every user's usage and spend over the last 7 days, heaviest spend first")
@@ -72,11 +44,11 @@ async def users():
         }},
     ])}
     rows = []
-    for u in db["users"].find({}, {"uid": 1, "email": 1, "display_name": 1, "role": 1, "invite_code": 1, "disabled": 1}):
+    for u in db["users"].find({}, {"uid": 1, "email": 1, "display_name": 1, "role": 1, "disabled": 1}):
         t = totals.get(u["uid"], {})
         rows.append({
             "uid": u["uid"], "email": u["email"], "display_name": u.get("display_name"), "role": u.get("role"),
-            "invite_code": u.get("invite_code"), "blocked": bool(u.get("disabled")),
+            "blocked": bool(u.get("disabled")),
             "messages": t.get("messages", 0), "sets": t.get("sets", 0), "uploads": t.get("uploads", 0),
             "spend": round(t.get("spend", 0.0), 4),
         })
